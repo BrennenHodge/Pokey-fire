@@ -1,10 +1,11 @@
 import React, { useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
+import { ActivityIndicator, Image, Platform, ScrollView, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { api } from '../api';
 import { defaultVariant } from '../collection';
+import CardCamera from '../scan/CardCamera';
 import { money, ORANGE } from '../theme';
 import { Button, CardImage, Chip, Panel, useStyles } from '../ui';
 
@@ -14,10 +15,8 @@ const styles = (c) => ({
   h2: { color: c.text, fontSize: 17, fontWeight: '800' },
   text: { color: c.text, fontSize: 15 },
   muted: { color: c.muted, fontSize: 13, lineHeight: 19 },
-  camera: { width: '100%', aspectRatio: 3 / 4, maxHeight: 560, borderRadius: 18, overflow: 'hidden', backgroundColor: '#111', alignSelf: 'center' },
+  camera: { width: '100%', aspectRatio: 3 / 4, borderRadius: 18, overflow: 'hidden', backgroundColor: '#111', alignSelf: 'center' },
   frameWrap: { ...{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, alignItems: 'center', justifyContent: 'center' },
-  frame: { width: '72%', aspectRatio: 63 / 88, borderWidth: 3, borderColor: ORANGE, borderRadius: 14 },
-  hint: { position: 'absolute', bottom: 14, alignSelf: 'center', backgroundColor: '#000a', color: '#fff', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 20, fontSize: 13, overflow: 'hidden' },
   row: { flexDirection: 'row', gap: 10 },
   match: { flexDirection: 'row', gap: 14 },
   price: { color: ORANGE, fontSize: 28, fontWeight: '900' },
@@ -30,15 +29,15 @@ const styles = (c) => ({
 
 // Downscale before upload: faster on mobile data and plenty for reading card text.
 async function prepareImage(uri) {
-  const ctx = ImageManipulator.manipulate(uri);
-  ctx.resize({ width: 1200 });
-  const image = await ctx.renderAsync();
-  const out = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.85, base64: true });
-  return out;
+  let image = await ImageManipulator.manipulate(uri).renderAsync();
+  if (image.width > 1200) image = await ImageManipulator.manipulate(uri).resize({ width: 1200 }).renderAsync();
+  return image.saveAsync({ format: SaveFormat.JPEG, compress: 0.88, base64: true });
 }
 
 export default function ScanScreen({ onAdd, onOpenCard, onSearchInstead }) {
   const s = useStyles(styles);
+  // Keep the whole viewfinder and its buttons on screen, including in short windows.
+  const viewfinderWidth = Math.max(220, Math.min(460, (useWindowDimensions().height - 270) * 0.75));
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef(null);
   const [cameraOn, setCameraOn] = useState(false);
@@ -77,7 +76,8 @@ export default function ScanScreen({ onAdd, onOpenCard, onSearchInstead }) {
   }
 
   async function openCamera() {
-    if (!permission?.granted) {
+    // On the web the camera itself asks, so it can request the resolution it needs.
+    if (Platform.OS !== 'web' && !permission?.granted) {
       const p = await requestPermission();
       if (!p.granted) {
         setError('Camera access was denied. You can upload a photo instead.');
@@ -88,13 +88,9 @@ export default function ScanScreen({ onAdd, onOpenCard, onSearchInstead }) {
     setCameraOn(true);
   }
 
-  async function capture() {
-    try {
-      const pic = await cameraRef.current?.takePictureAsync({ quality: 0.9 });
-      if (pic?.uri) identify(pic.uri);
-    } catch (e) {
-      setError('Could not take the picture. Try again or upload a photo.');
-    }
+  function cameraFailed(message) {
+    setCameraOn(false);
+    setError(message);
   }
 
   async function upload() {
@@ -116,18 +112,12 @@ export default function ScanScreen({ onAdd, onOpenCard, onSearchInstead }) {
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
       <View>
         <Text style={s.h1}>Scan a card</Text>
-        <Text style={s.muted}>Lay the card flat in good light and fill the frame. Avoid glare over the name and the number at the bottom.</Text>
+        <Text style={s.muted}>Hold a card in the frame and keep still. The picture is taken for you once it’s sharp. Good light and no glare help.</Text>
       </View>
 
-      <View style={s.camera}>
+      <View style={[s.camera, { maxWidth: viewfinderWidth }]}>
         {cameraOn ? (
-          <>
-            <CameraView ref={cameraRef} style={{ flex: 1 }} facing="back" />
-            <View style={s.frameWrap} pointerEvents="none">
-              <View style={s.frame} />
-            </View>
-            <Text style={s.hint}>Line the card up inside the frame</Text>
-          </>
+          <CardCamera ref={cameraRef} onCapture={identify} onError={cameraFailed} />
         ) : photo ? (
           <Image source={{ uri: photo }} style={{ flex: 1 }} resizeMode="contain" />
         ) : (
@@ -146,7 +136,7 @@ export default function ScanScreen({ onAdd, onOpenCard, onSearchInstead }) {
 
       <View style={s.row}>
         {cameraOn ? (
-          <Button icon="radio-button-on" label="Capture" onPress={capture} style={{ flex: 1 }} />
+          <Button icon="radio-button-on" label="Capture" onPress={() => cameraRef.current?.capture()} style={{ flex: 1 }} />
         ) : (
           <Button icon="camera" label={photo ? 'Scan another' : 'Open camera'} onPress={openCamera} disabled={working} style={{ flex: 1 }} />
         )}

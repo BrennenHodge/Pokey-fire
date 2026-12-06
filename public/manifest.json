@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Pokey Fire",
   "short_name": "Pokey Fire",
-  "description": "Scan Pokémon cards, see what they're worth and build your collection.",
+  "description": "Scan Pokémon cards, see what they're worth and build a portfolio you can share.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -17,6 +17,6 @@
   ],
   "shortcuts": [
     { "name": "Scan a card", "url": "/?tab=scan", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "My collection", "url": "/?tab=collection", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "My portfolio", "url": "/?tab=collection", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

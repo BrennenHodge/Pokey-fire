@@ -11,13 +11,21 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/p/*"]
   },
+  // Shared portfolios (/p/<id>). Wrangler creates this KV namespace on the first deploy.
+  "kv_namespaces": [{ "binding": "PORTFOLIOS", "id": "0d415ae10e56409caf8e8a7f00b4fe6e" }],
   // Each scan costs xAI credit: at most 10 scans per minute per visitor IP.
+  // Sharing a portfolio writes to storage: at most 10 per minute per visitor IP.
   "ratelimits": [
     {
       "name": "IDENTIFY_LIMITER",
       "namespace_id": "1001",
+      "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "SHARE_LIMITER",
+      "namespace_id": "1002",
       "simple": { "limit": 10, "period": 60 }
     }
   ],

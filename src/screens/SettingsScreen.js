@@ -22,7 +22,7 @@ function confirm(title, message, onYes) {
   Alert.alert(title, message, [{ text: 'Cancel', style: 'cancel' }, { text: 'OK', style: 'destructive', onPress: onYes }]);
 }
 
-export default function SettingsScreen({ name, dark, onToggleTheme, priv, onTogglePrivate, onClearCollection, onSignOut }) {
+export default function SettingsScreen({ name, dark, onToggleTheme, priv, shared, onTogglePrivate, onClearCollection, onSignOut }) {
   const s = useStyles(styles);
   const [health, setHealth] = useState(null);
   const pwa = useInstallPrompt();
@@ -34,7 +34,7 @@ export default function SettingsScreen({ name, dark, onToggleTheme, priv, onTogg
   return (
     <ScrollView contentContainerStyle={s.page}>
       <Text style={s.h1}>Settings</Text>
-      {pwa && !pwa.installed ? (
+      {pwa && !pwa.installed && (pwa.canPrompt || pwa.ios) ? (
         <Panel style={{ gap: 10 }}>
           <Text style={s.h2}>Install Pokey Fire</Text>
           {pwa.canPrompt ? (
@@ -42,10 +42,8 @@ export default function SettingsScreen({ name, dark, onToggleTheme, priv, onTogg
               <Text style={s.muted}>Add Pokey Fire to your home screen. It opens full screen like a regular app.</Text>
               <Button icon="download-outline" label="Install app" onPress={pwa.install} />
             </>
-          ) : pwa.ios ? (
-            <Text style={s.muted}>In Safari, tap the Share button, then “Add to Home Screen”.</Text>
           ) : (
-            <Text style={s.muted}>Use your browser’s menu and choose “Install app” or “Add to Home screen”.</Text>
+            <Text style={s.muted}>In Safari, tap the Share button, then “Add to Home Screen”.</Text>
           )}
         </Panel>
       ) : null}
@@ -57,14 +55,14 @@ export default function SettingsScreen({ name, dark, onToggleTheme, priv, onTogg
       <Panel style={{ gap: 12 }}>
         <View style={s.row}>
           <Text style={[s.text, { flex: 1 }]}>Dark mode</Text>
-          <Switch value={dark} onValueChange={onToggleTheme} trackColor={{ true: ORANGE }} />
+          <Switch value={dark} onValueChange={onToggleTheme} trackColor={{ true: ORANGE, false: '#8a8a8a' }} thumbColor="#fff" activeThumbColor="#fff" />
         </View>
         <View style={s.row}>
           <View style={{ flex: 1 }}>
             <Text style={s.text}>Keep my collection private</Text>
-            <Text style={s.muted}>Applies once public profiles launch.</Text>
+            <Text style={s.muted}>{shared ? 'Your portfolio link is on. Turning this on switches the link off.' : 'Stops your portfolio from being shared with a link.'}</Text>
           </View>
-          <Switch value={priv} onValueChange={onTogglePrivate} trackColor={{ true: ORANGE }} />
+          <Switch value={priv} onValueChange={onTogglePrivate} trackColor={{ true: ORANGE, false: '#8a8a8a' }} thumbColor="#fff" activeThumbColor="#fff" />
         </View>
       </Panel>
       <Panel>

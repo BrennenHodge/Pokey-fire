@@ -5,8 +5,11 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from './src/api';
 import CardDetail from './src/CardDetail';
-import { addToCollection, loadState, refreshPrices, saveState } from './src/collection';
+import { addToCollection, loadState, refreshPrices, saveState, totalValue } from './src/collection';
+import ShareSheet from './src/portfolio/ShareSheet';
+import Spotlight from './src/portfolio/Spotlight';
 import CollectionScreen from './src/screens/CollectionScreen';
+import PublicPortfolioScreen from './src/screens/PublicPortfolioScreen';
 import ScanScreen from './src/screens/ScanScreen';
 import SearchScreen from './src/screens/SearchScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
@@ -14,7 +17,7 @@ import { ORANGE, palettes, ThemeContext } from './src/theme';
 import { Button, Panel, useStyles } from './src/ui';
 
 const TABS = [
-  { key: 'collection', label: 'Collection', icon: 'albums' },
+  { key: 'collection', label: 'Portfolio', icon: 'albums' },
   { key: 'scan', label: 'Scan', icon: 'scan' },
   { key: 'search', label: 'Search', icon: 'search' },
   { key: 'settings', label: 'Settings', icon: 'settings' },
@@ -52,7 +55,7 @@ function Welcome({ onStart }) {
       <View style={s.hero}>
         <Text style={{ fontSize: 40 }}>🔥🎴</Text>
         <Text style={s.h1}>Scan it. Know what it’s worth.</Text>
-        <Text style={s.muted}>Point your camera at a Pokémon card to identify it, see its market price and add it to your digital collection.</Text>
+        <Text style={s.muted}>Point your camera at a Pokémon card to identify it, see its market price and add it to a portfolio you can show off.</Text>
       </View>
       <Panel>
         <Text style={s.h2}>Get started</Text>
@@ -63,6 +66,12 @@ function Welcome({ onStart }) {
       </Panel>
     </ScrollView>
   );
+}
+
+// A shared portfolio link looks like /p/<id> (see server/src/portfolios.js).
+function sharedPortfolioId() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
+  return window.location.pathname.match(/^\/p\/([a-z0-9]{10})\/?$/)?.[1] || null;
 }
 
 // Web app shortcuts (manifest.json) open the app at /?tab=scan or /?tab=collection.
@@ -77,6 +86,8 @@ function Shell({ state, update }) {
   const { c, dark } = React.useContext(ThemeContext);
   const [tab, setTab] = useState(() => initialTab() || (state.items.length ? 'collection' : 'scan'));
   const [detail, setDetail] = useState(null);
+  const [spotlight, setSpotlight] = useState(null);
+  const [sharing, setSharing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState(null);
   const toastTimer = useRef(null);
@@ -104,6 +115,13 @@ function Shell({ state, update }) {
     setDetail(null);
     notify(`Removed ${item.name}`);
   };
+
+  // "Keep my collection private" also turns off a link that is already out there.
+  const setPrivate = (v) => {
+    update((st) => ({ ...st, priv: v, share: v ? null : st.share }));
+    if (v && state.share) api.removePortfolio(state.share).then(() => notify('Your shared link is turned off'), () => notify('Couldn’t turn off your shared link. Try again from Share.'));
+  };
+  const ranked = React.useMemo(() => [...state.items].sort((a, b) => (b.price || 0) * (b.quantity || 1) - (a.price || 0) * (a.quantity || 1)), [state.items]);
 
   async function refresh() {
     setRefreshing(true);
@@ -135,7 +153,8 @@ function Shell({ state, update }) {
             lastRefresh={state.lastRefresh}
             refreshing={refreshing}
             onRefresh={refresh}
-            onOpenItem={(item) => setDetail({ item, cardId: item.cardId })}
+            onShare={() => setSharing(true)}
+            onOpenItem={setSpotlight}
             onScan={() => setTab('scan')}
           />
         )}
@@ -149,8 +168,9 @@ function Shell({ state, update }) {
             dark={dark}
             onToggleTheme={() => update((st) => ({ ...st, theme: dark ? 'light' : 'dark' }))}
             priv={!!state.priv}
-            onTogglePrivate={(v) => update((st) => ({ ...st, priv: v }))}
+            onTogglePrivate={setPrivate}
             onClearCollection={() => update((st) => ({ ...st, items: [], lastRefresh: null }))}
+            shared={!!state.share}
             onSignOut={() => update((st) => ({ ...st, name: '' }))}
           />
         )}
@@ -171,6 +191,31 @@ function Shell({ state, update }) {
           );
         })}
       </View>
+      {spotlight ? (
+        <Spotlight
+          item={spotlight}
+          rank={ranked.findIndex((i) => i.id === spotlight.id) + 1}
+          count={state.items.length}
+          total={totalValue(state.items)}
+          onClose={() => setSpotlight(null)}
+          onManage={() => {
+            setDetail({ item: spotlight, cardId: spotlight.cardId });
+            setSpotlight(null);
+          }}
+        />
+      ) : null}
+      {sharing ? (
+        <ShareSheet
+          name={state.name}
+          items={state.items}
+          share={state.share}
+          priv={!!state.priv}
+          notify={notify}
+          onShared={(share) => update((st) => ({ ...st, share }))}
+          onUnshared={() => update((st) => ({ ...st, share: null }))}
+          onClose={() => setSharing(false)}
+        />
+      ) : null}
       {detail ? (
         <CardDetail
           key={detail.item?.id || detail.cardId || detail.card?.id}
@@ -190,9 +235,12 @@ function Shell({ state, update }) {
 
 export default function App() {
   const [state, setState] = useState(null);
+  const [sharedId, setSharedId] = useState(sharedPortfolioId);
 
   useEffect(() => {
-    loadState().then((saved) => setState({ theme: 'light', name: '', items: [], priv: false, lastRefresh: null, ...saved }));
+    // Someone opening a shared link for the first time gets their device's light or dark setting.
+    const theme = sharedId && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    loadState().then((saved) => setState({ theme, name: '', items: [], priv: false, lastRefresh: null, share: null, ...saved }));
   }, []);
   useEffect(() => {
     if (state) saveState(state);
@@ -206,6 +254,18 @@ export default function App() {
       <ThemeContext.Provider value={theme}>
         {!state ? (
           <View style={{ flex: 1, backgroundColor: theme.c.bg }} />
+        ) : sharedId ? (
+          <SafeAreaView style={{ flex: 1, backgroundColor: theme.c.bg }} edges={['top', 'bottom']}>
+            <StatusBar style={dark ? 'light' : 'dark'} />
+            <PublicPortfolioScreen
+              id={sharedId}
+              onStart={() => {
+                window.history.pushState(null, '', '/');
+                document.title = 'Pokey Fire';
+                setSharedId(null);
+              }}
+            />
+          </SafeAreaView>
         ) : state.name ? (
           <Shell state={state} update={setState} />
         ) : (

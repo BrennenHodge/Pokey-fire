@@ -1,13 +1,15 @@
 # Pokey Fire
 
-Scan a Pokémon card with your phone, find out what it's worth, and build a digital collection.
+Scan a Pokémon card with your phone, find out what it's worth, and build a portfolio you can show off and share.
 
 ## How it works
 
 1. **Scan**: take a photo (or upload one). The app shrinks it and sends it to the Pokey Fire server.
 2. **Identify**: the server asks a vision model (xAI Grok by default, or Claude) to read the card's name, collector number (e.g. `199/165`), set and finish, then matches that against the [TCGdex](https://tcgdex.dev) card database to find the exact printing. Close alternatives are shown in case the first guess is wrong.
 3. **Price**: TCGdex includes TCGplayer market prices (USD, per variant: normal / holo / reverse holo / 1st edition…) and the Cardmarket trend (EUR).
-4. **Collect**: add the card in the right variant. The collection screen shows the total value, sorts by value/recent/name, stacks duplicates, and re-checks prices with one tap.
+4. **Collect**: add the card in the right variant. It joins your portfolio with its official artwork; duplicates stack, and prices re-check with one tap.
+5. **Show it off**: the Portfolio tab puts one number on the whole collection, fans out your five most valuable cards, and breaks the value down by set and by price band. Every card is there as a binder page or a ranked list.
+6. **Share**: "Share portfolio" creates a link (`/p/<id>`) that anyone can open, and a picture to post. The link is a snapshot: it changes only when you update it, and you can turn it off. "Keep my collection private" in Settings blocks sharing.
 
 Manual search ("Charizard 4", "Pikachu ex 238/191") works without recognition.
 
@@ -16,10 +18,13 @@ App.js                  app shell: tabs, onboarding, card detail modal
 src/
   api.js                talks to the server
   collection.js         collection model, on-device storage, price refresh
+  portfolio.js          portfolio stats (total, top cards, value by set and price band)
   CardDetail.js         card view with price breakdown and collection controls
-  screens/              Scan, Search, Collection, Settings
+  portfolio/            the showcase: card fan, foil card, spotlight, share sheet, share picture
+  screens/              Scan, Search, Collection (the Portfolio tab), Settings, shared portfolio page
 server/
-  src/index.js          Express API: /api/identify, /api/search, /api/cards/:id
+  src/index.js          Express API: /api/identify, /api/search, /api/cards/:id, /api/portfolios
+  src/portfolios.js     shared portfolio snapshots (files in .data/ locally, Workers KV when deployed)
   src/identify.js       card reading (xAI Grok or Claude) + matching
   src/tcgdex.js         TCGdex client and price normalization
 ```
@@ -34,7 +39,7 @@ You need Node.js 20.12+.
 cd server
 npm install
 cp .env.example .env    # then put your xAI API key in .env
-npm start               # http://localhost:8787
+npm start               # http://localhost:8797
 ```
 
 Without `XAI_API_KEY` the server still runs; search and prices work, and scanning shows a "recognition isn't set up" message. Get a key at https://console.x.ai/. (Prefer Claude? Leave `XAI_API_KEY` empty and set `ANTHROPIC_API_KEY` instead.)
@@ -46,7 +51,7 @@ npm install
 npx expo start
 ```
 
-- **Phone:** install Expo Go and scan the QR code. Phone and computer must be on the same Wi-Fi; the app finds the server on port 8787 of your computer automatically.
+- **Phone:** install Expo Go and scan the QR code. Phone and computer must be on the same Wi-Fi; the app finds the server on port 8797 of your computer automatically.
 - **Browser:** press `w`. The web build uses the webcam or a photo upload.
 - To point the app at a hosted server, set `EXPO_PUBLIC_API_URL=https://your-server.example.com` before `npx expo start`.
 
@@ -60,9 +65,11 @@ npx wrangler secret put XAI_API_KEY    # once; paste your xAI key
 npm run deploy                         # builds the web app and deploys
 ```
 
-The web build is an installable PWA (`public/`: `manifest.json`, `sw.js`, icons rendered from `assets/icon.svg`, and an `index.html` template with the iOS home-screen tags). Android/desktop Chrome offer "Install app"; on iPhone use Share → Add to Home Screen. The service worker caches the app and card images so the collection opens offline; prices and scans need a connection. Long-press the icon for "Scan a card" and "My collection" shortcuts.
+The web build is an installable PWA (`public/`: `manifest.json`, `sw.js`, icons rendered from `assets/icon.svg`, and an `index.html` template with the iOS home-screen tags). Android/desktop Chrome offer "Install app"; on iPhone use Share → Add to Home Screen. The service worker caches the app and card images so the collection opens offline; prices and scans need a connection. Long-press the icon for "Scan a card" and "My portfolio" shortcuts.
 
-Card scans are rate-limited to 10 per minute per visitor so a shared link can't run up your xAI bill. For the phone app, set `EXPO_PUBLIC_API_URL` to the Worker URL.
+Shared portfolios are stored in a Workers KV namespace (`PORTFOLIOS`), which Wrangler creates on the first deploy. The Worker also fills in the title, description and preview picture of each `/p/<id>` page so links look right when posted, and marks them `noindex`.
+
+Card scans are rate-limited to 10 per minute per visitor so a shared link can't run up your xAI bill. Creating share links is limited the same way. For the phone app, set `EXPO_PUBLIC_API_URL` to the Worker URL.
 
 ## Notes and limits
 
