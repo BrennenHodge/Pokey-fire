@@ -15,7 +15,8 @@ export const SCAN_FILES = ['worker.js', 'pipeline.js', 'ort.wasm.bundle.min.mjs'
 
 export function assetVersions() {
   const hash = createHash('sha256');
-  for (const file of SCAN_FILES) hash.update(read(file));
+  // As text with \n line endings: a Windows checkout writes \r\n, and that mustn't change the version.
+  for (const file of SCAN_FILES) hash.update(read(file).toString('utf8').replace(/\r\n/g, '\n'));
   const { en, ja } = JSON.parse(read('public/data/versions.json'));
   return { scan: hash.digest('hex').slice(0, 10), data: { en, ja } };
 }
