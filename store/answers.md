@@ -15,7 +15,7 @@ These describe what the app does today. If the app starts to collect something n
 | Sign-in | Optional. By email in the phone apps, so Apple's rule about Sign in with Apple (4.8) doesn't apply; by email or Google on the web |
 | Account deletion | In the app: Account, Delete account |
 | Apple category | Reference, then Utilities |
-| Google category | Entertainment |
+| Google category | Tools (where Collectr and Dragon Shield list) |
 | Languages | English (US) |
 
 Keep Pokémon out of the app name, subtitle, keywords, icon and developer name (Apple 2.3.7, 4.1 and 5.2.1; Google's Impersonation and Intellectual Property policies). The description uses it only to say which cards the app identifies. Screenshots should show the app in use: no logos, and no card art used as decoration.

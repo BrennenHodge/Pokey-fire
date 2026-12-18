@@ -1,33 +1,40 @@
-Found a box of old cards? Poke Fire tells you what they are and what they're worth.
+Poke Fire is a TCG card scanner and collection tracker that keeps up with you. Hold up a card and it is named and priced in a moment, then ready for the next one. No tapping between cards, no typing names, no guessing at prices.
 
-Point your camera at a card from the Pokémon Trading Card Game, or search by name and number. Save it, and your collection's value stays up to date.
+Made for collectors who want to know what their binder is worth today, and what it was worth last month.
 
-SCAN OR SEARCH
-- Scan a card to find the exact version
-- Search by name, number or set
-- English and Japanese cards
+Hands-free card scanning
+• Hold up one card after another; each one is named, priced and added as you go
+• Scan a whole binder or a fresh pack in one sitting
+• Identifies English and Japanese Pokémon TCG cards, down to the set and card number
+• Not the right printing? Pick the card you have from close matches
 
-PRICES YOU CAN CHECK
-- Every price shows its source and date
-- Choose the version you have: normal, holo, reverse holo, 1st Edition
-- Set a card's condition, or enter your own price
+Card values and price history
+• Market prices from TCGplayer (US) and Cardmarket (EU) on every card, with the source and date
+• Price history charts show whether a card is climbing or cooling off
+• Set a price alert and see in the app when a card goes above or below your target
 
-YOUR COLLECTION
-- See what your cards are worth in total
-- Set a price alert
-- See how close you are to finishing a set
-- Sign in to see your cards on any device
-- Share a link to your collection, only if you want to
-- Import and export your list for free
+Your TCG collection, valued
+• Your collection's total value, kept up to date as prices change
+• Add what you paid to see your gain or loss on each card
+• Insights show your value by set and by card price
+• Set completion progress for every set you collect
+• Sort by value, biggest change, set, number, name or newest
+• Card show mode: add up a stack and see what it is worth before you buy, sell or trade
 
-READY TO SELL?
-- Compare what you'd keep after fees and postage
-- See how much a graded card would need to sell for to make grading worth it
+Decide what to grade and where to sell
+• Grading estimates show what it costs and what a 10 must sell for to be worth it
+• Selling estimates compare what you keep after each shop's fees and postage
 
-PRIVATE BY DESIGN
-- No ads, no tracking, and no account needed
-- Your collection is saved on your device, with a backup you can turn off or delete
+Share and back up
+• Share a link to your collection with friends or buyers, or save it as a picture
+• Your cards stay on your phone and work offline
+• Optional email sign-in backs up your collection so you can use it on another phone
 
-Prices and fees are estimates, not appraisals or financial advice. Scanning needs an internet connection.
+Bring your cards with you
+• Import a collection from Collectr, TCGplayer or a CSV spreadsheet
 
-Poke Fire is an unofficial app. It is not affiliated with, endorsed by or sponsored by Nintendo, The Pokémon Company, Creatures Inc. or GAME FREAK inc. This product uses TCGplayer data but is not endorsed or certified by TCGplayer.
+No ads and no in-app purchases.
+
+Prices are market estimates from public sources and can change quickly, so check the current price before you buy or sell.
+
+Poke Fire is an independent app and is not affiliated with, endorsed by or sponsored by Nintendo, The Pokémon Company, Creatures, GAME FREAK, TCGplayer or Cardmarket. Card names and images are trademarks of their respective owners. This product uses TCGplayer data but is not endorsed or certified by TCGplayer.
