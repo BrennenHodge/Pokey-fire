@@ -126,6 +126,16 @@ describe('an email', () => {
     expect(await problem(api.accountEmail('ash@example.com'))).toBe('email-failed');
   });
 
+  test('the store reviewers’ account signs in with its own code and gets no email', async () => {
+    services.vars.REVIEW_LOGIN = 'Review@PokeFire.app 314159';
+    const { request } = await api.accountEmail('review@pokefire.app');
+    expect(sent).toHaveLength(0);
+    expect(await problem(api.accountVerify({ request, code: '000000' }))).toBe('wrong-code');
+    expect((await api.accountVerify({ request, code: '314159' })).user.email).toBe('review@pokefire.app');
+    await byEmail('ash@example.com');
+    expect(sent).toHaveLength(1);
+  });
+
   test.each([
     ['ash@example.com', 'ash@example.com'],
     ['  ASH+cards@Mail.Example.co.uk ', 'ash+cards@mail.example.co.uk'],

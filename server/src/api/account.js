@@ -80,8 +80,11 @@ async function sendEmail(context) {
   const email = accounts.cleanEmail((await readJson(request, MAX_BODY)).email);
   if (!email) throw new HttpError(400, 'That email address doesn’t look right.', 'bad-email');
   if (!(await services.budget.take('emails', ip))) throw new HttpError(429, 'That’s all the emails we can send today. Please try again tomorrow.', 'daily-limit');
-  const login = await accounts.startLogin(services.db, email);
+  const review = accounts.reviewLogin(services.vars);
+  const forReview = review?.email === email;
+  const login = await accounts.startLogin(services.db, email, undefined, forReview ? review.code : null);
   if (!login) throw new HttpError(429, 'We’ve sent a few emails to that address already. Check your spam folder, or try again in 15 minutes.', 'too-many-emails');
+  if (forReview) return [200, { request: login.id }];
   try {
     // After the #, so it isn't sent to any server or kept in any log.
     await services.mail(signInEmail({ to: email, url: `${siteOf(context)}/signin#link=${login.link}`, code: login.code }));

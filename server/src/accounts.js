@@ -40,16 +40,24 @@ export function cleanEmail(text) {
 
 // ---- Emailed links and codes ----
 
+/** The app store reviewers' account from the REVIEW_LOGIN secret ("address 123456"): it signs in
+ *  with that code and is sent no email. Null when the secret isn't set. */
+export function reviewLogin(vars) {
+  const [email, code] = String(vars?.REVIEW_LOGIN || '').trim().split(/\s+/);
+  return email && /^\d{6}$/.test(code || '') ? { email: cleanEmail(email), code } : null;
+}
+
 const sixDigits = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
 // The request's id is a secret only its device has, so the digits can't be worked out from what's stored.
 const codeHash = (id, code) => sha256(`${id}:${code}`);
 
-/** { id, link, code } for an email to this address, or null if it has had enough of them. */
-export async function startLogin(db, email, now = Date.now()) {
+/** { id, link, code } for an email to this address, or null if it has had enough of them. `code` is
+ *  only for the app store reviewers' account, which can't get our emails (see reviewLogin). */
+export async function startLogin(db, email, now = Date.now(), fixedCode = null) {
   await run(db, 'DELETE FROM logins WHERE at < ?', now - DAY);
   const [recent] = await run(db, 'SELECT COUNT(*) AS day, COALESCE(SUM(at > ?), 0) AS lately FROM logins WHERE email = ?', now - LOGIN_LASTS, email);
   if (recent.lately >= 4 || recent.day >= 15) return null;
-  const [id, link, code] = [randomId(32), randomId(40), sixDigits()];
+  const [id, link, code] = [randomId(32), randomId(40), fixedCode || sixDigits()];
   await run(db, 'INSERT INTO logins VALUES (?, ?, ?, ?, 0, ?)', await sha256(id), await sha256(link), await codeHash(id, code), email, now);
   return { id, link, code };
 }
