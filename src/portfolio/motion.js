@@ -19,14 +19,16 @@ export function useReducedMotion() {
   return reduced;
 }
 
-/** A number that rolls from its last value to the new one. Returns null until ready. */
+/**
+ * A number that rolls from its last value to the new one. The first value shows as it is, straight away:
+ * only a change is animated, and not at all when the system asks for less motion.
+ */
 export function useCountUp(value, duration = 900) {
   const reduced = useReducedMotion();
-  const [shown, setShown] = useState(null);
-  const from = useRef(0);
+  const [shown, setShown] = useState(value);
+  const from = useRef(value);
   useEffect(() => {
-    if (reduced === null) return undefined;
-    if (reduced || from.current === value) {
+    if (reduced !== false || from.current === value) {
       from.current = value;
       setShown(value);
       return undefined;

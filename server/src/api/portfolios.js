@@ -1,5 +1,5 @@
 // Shared portfolio links: /api/portfolios, and the /p/<id> page people open.
-import { HttpError, readJson, slowDown } from '../http.js';
+import { appPage, HttpError, readJson, slowDown } from '../http.js';
 import * as portfolios from '../portfolios.js';
 import { randomId, sha256 } from '../secrets.js';
 
@@ -65,32 +65,46 @@ function shareTags(portfolio, origin) {
   return { title, description, tags };
 }
 
+// The pictures the page shows first (src/portfolio.js, portfolioStats' `finest`), fetched while the app loads.
+const firstPictures = (items, count = 3) =>
+  [...items]
+    .filter((i) => i.image)
+    .sort((a, b) => b.price - a.price)
+    .slice(0, count)
+    .map((i) => `<link rel="preload" as="image" href="${escapeHtml(i.image)}" />`)
+    .join('');
+
+// The portfolio itself, so the app shows it without asking the server again (src/screens/sharedPortfolio.js).
+// JSON can't end the script early: every < is written as \u003c.
+const inlineData = (portfolio) => `<script type="application/json" id="pf-portfolio">${JSON.stringify(portfolio).replace(/</g, '\\u003c')}</script>`;
+
 // A shared link is the web app with a title, description and picture filled in, so it shows a
-// proper preview when it is posted or sent in a message. The app itself loads the cards.
+// proper preview when it is posted or sent in a message. The cards come with it, for the app to show at once.
 async function sharePage({ params, url, services }) {
   const portfolio = await portfolios.read(services.kv, params.id).catch((err) => {
     console.error('portfolio not read', err);
     return null;
   });
-  const page = await services.asset('/');
-  let html = await page.text();
   // People share these with friends; they are not meant to be found through search.
   let head = '<meta name="robots" content="noindex" />';
   if (portfolio) {
-    const { title, description, tags } = shareTags(portfolio, url.origin);
+    const { tags } = shareTags(portfolio, url.origin);
     head += tags.map(([attr, key, value]) => `<meta ${attr}="${key}" content="${escapeHtml(value)}" />`).join('');
-    html = html
-      .replace(/<meta (property="og:|name="twitter:)[^>]*>\s*/g, '')
-      .replace(/<title>.*?<\/title>/s, () => `<title>${escapeHtml(title)}</title>`)
-      .replace(/(<meta name="description" content=")[^"]*"/, (_match, start) => `${start}${escapeHtml(description)}"`);
+    head += firstPictures(portfolio.items) + inlineData(portfolio);
   }
-  html = html.replace('</head>', () => `${head}</head>`);
-  // The app's own page headers, except the ones that describe the file it came from.
-  const headers = new Headers(page.headers);
-  for (const name of ['etag', 'last-modified', 'content-length', 'content-encoding']) headers.delete(name);
-  headers.set('content-type', 'text/html; charset=utf-8');
-  headers.set('cache-control', 'no-cache');
-  return new Response(html, { status: portfolio ? 200 : 404, headers });
+  return appPage(services, {
+    status: portfolio ? 200 : 404,
+    edit(html) {
+      if (portfolio) {
+        const { title, description } = shareTags(portfolio, url.origin);
+        html = html
+          .replace(/<meta (property="og:|name="twitter:)[^>]*>\s*/g, '')
+          .replace(/<title>.*?<\/title>/s, () => `<title>${escapeHtml(title)}</title>`)
+          .replace(/(<meta name="description" content=")[^"]*"/, (_match, start) => `${start}${escapeHtml(description)}"`);
+      }
+      return html.replace('</head>', () => `${head}</head>`);
+    },
+  });
 }
 
 export const routes = [

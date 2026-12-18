@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { briefOf, buildIndex, cardsInSet, distance, fold, isJapanese, normNumber, parseQuery, search } from '../shared/search.js';
+import { briefOf, buildIndex, buildIndexInSlices, cardsInSet, distance, fold, isJapanese, normNumber, parseQuery, search } from '../shared/search.js';
 import { CASES } from './search.cases.js';
 
 const load = (lang) => buildIndex(JSON.parse(readFileSync(new URL(`../public/data/catalogue-${lang}.json`, import.meta.url))));
@@ -123,4 +123,13 @@ describe('reading a query', () => {
     expect(distance('mewtow', 'mewtwo', 2)).toBe(1);
     expect(distance('abc', 'xyz', 2)).toBe(3);
   });
+});
+
+it('builds the same index in slices', async () => {
+  const catalogue = JSON.parse(readFileSync(new URL('../public/data/catalogue-en.json', import.meta.url)));
+  const sliced = await buildIndexInSlices(catalogue, 0);
+  const whole = buildIndex(catalogue);
+  expect(sliced.ids).toEqual(whole.ids);
+  expect(sliced.sortedNames).toEqual(whole.sortedNames);
+  expect(search(sliced, 'charizard')).toEqual(search(whole, 'charizard'));
 });

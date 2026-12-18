@@ -25,7 +25,9 @@ test('loads each language once', async () => {
   expect((await catalogue.loadCatalogue('en')).index).toBe(a.index);
   expect(fetch).toHaveBeenCalledTimes(1);
   expect((await catalogue.loadCatalogue('ja')).catalogue.lang).toBe('ja');
-  expect(fetch.mock.calls.map(([url]) => url.match(/\/data\/.*/)[0])).toEqual(['/data/catalogue-en.json', '/data/catalogue-ja.json']);
+  expect(fetch.mock.calls.map(([url]) => url.match(/\/data\/[^?]*/)[0])).toEqual(['/data/catalogue-en.json', '/data/catalogue-ja.json']);
+  // The list's version is in its address, so a new list is never served from an old cache.
+  expect(fetch.mock.calls.map(([url]) => /\?v=\w{10}$/.test(url))).toEqual([true, true]);
 });
 
 test('fails with a message to show, and can be tried again', async () => {

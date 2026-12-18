@@ -4,7 +4,6 @@ import { Text, View } from 'react-native';
 import { Avatar } from '../account/Avatar';
 import { whoIs } from '../account/info';
 import { cardCount } from '../collection';
-import { useInstallPrompt } from '../installPrompt';
 import { useNav } from '../nav';
 import { plural } from '../portfolio';
 import { useShare } from '../portfolio/shareLink';
@@ -13,7 +12,6 @@ import { backupLine } from '../settings/backupInfo';
 import { goPrivate } from '../settings/goPrivate';
 import Help from '../settings/Help';
 import { useImportJob } from '../settings/importJob';
-import InstallSheet from '../settings/InstallSheet';
 import NameSheet from '../settings/NameSheet';
 import { Field, Group, toneColor, useNow } from '../settings/parts';
 import { collection, useAccount, useAlerts, useBackup, useItems, useRemoved, useSetting } from '../store';
@@ -40,18 +38,12 @@ export default function SettingsScreen({ active }) {
   const { open } = useNav();
   const [sheet, setSheet] = useState(null);
   const [theme, setTheme] = useSetting('theme');
-  const pwa = useInstallPrompt();
   useImportNotice();
 
   return (
     <Screen maxWidth={640} style={{ gap: space.xl }}>
       <ScreenTitle title="Settings" />
       <Account />
-      {pwa.way ? (
-        <Group>
-          <Row icon="download-outline" title="Install app" sub="Opens full screen and works offline" onPress={pwa.way === 'prompt' ? pwa.install : () => setSheet('install')} />
-        </Group>
-      ) : null}
       <Cards active={active} onAlerts={() => setSheet('alerts')} />
       <Group title="Appearance" plain>
         <Segmented label="Appearance" options={THEMES} value={theme} onChange={setTheme} />
@@ -69,7 +61,6 @@ export default function SettingsScreen({ active }) {
       <Version />
       {sheet === 'alerts' ? <AlertListSheet onClose={() => setSheet(null)} /> : null}
       {sheet === 'name' ? <NameSheet onClose={() => setSheet(null)} /> : null}
-      {sheet === 'install' ? <InstallSheet inApp={pwa.way === 'ios-in-app'} onClose={() => setSheet(null)} /> : null}
     </Screen>
   );
 }

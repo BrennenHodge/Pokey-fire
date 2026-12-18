@@ -195,6 +195,17 @@ describe('the page behind a link', () => {
     expect(html).toContain('<meta name="robots" content="noindex" />');
   });
 
+  test('comes with the portfolio and its first pictures, so the app needn’t ask again', async () => {
+    const { id } = await share({ name: 'Ash</script><script>alert(1)</script>' });
+    const { html } = await page(id);
+    const [, json] = html.match(/<script type="application\/json" id="pf-portfolio">(.*?)<\/script>/);
+    expect(json).not.toContain('<');
+    const portfolio = JSON.parse(json);
+    expect(portfolio).toMatchObject({ id, items: expect.any(Array) });
+    expect(portfolio.keyHash).toBeUndefined();
+    expect(html.match(/<link rel="preload" as="image"/g)?.length ?? 0).toBe(portfolio.items.filter((i) => i.image).slice(0, 3).length);
+  });
+
   test('is still the app when the link is gone', async () => {
     const { res, html } = await page('aaaaaaaaaa');
     expect(res.status).toBe(404);

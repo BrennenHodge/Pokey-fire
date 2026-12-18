@@ -1,7 +1,10 @@
 // On-device card recognition. The work happens in a web worker (public/scan/worker.js), so the camera never stutters.
 // load() and identify() reject when anything goes wrong; the caller then sends the photo to the server instead.
 
-const WORKER_URL = '/scan/worker.js';
+import versions from '../assetVersions';
+
+// The version makes every deploy a new address: nobody runs yesterday's scanner from a cache.
+const WORKER_URL = `/scan/worker.js?v=${versions.scan}`;
 const MAX_SIDE = 1280; // plenty for recognition, and keeps memory down on uploads straight from a phone's gallery
 const IDENTIFY_MS = 10000;
 const LOAD_MS = 45000; // with nothing more of the download arriving

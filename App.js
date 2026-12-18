@@ -2,8 +2,6 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-// Loaded at the start: the browser offers to install the app once, early on.
-import './src/installPrompt';
 import { NavProvider } from './src/nav';
 import Recovery from './src/Recovery';
 import { AppShell, Overlays } from './src/Shell';

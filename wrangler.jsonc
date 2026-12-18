@@ -48,7 +48,7 @@
   },
   // Per minute: scans (per device), shared links (per visitor), new backups and passkeys (per visitor),
   // backup syncs (per backup and per visitor), scans (per visitor), cards and prices (per visitor), and
-  // what we ask TCGdex (in all, and per visitor), and signing in (per visitor).
+  // what we ask TCGdex (in all, and per visitor), signing in (per visitor), and security reports (per visitor).
   "ratelimits": [
     {
       "name": "IDENTIFY_LIMITER",
@@ -93,6 +93,11 @@
     {
       "name": "ACCOUNT_LIMITER",
       "namespace_id": "1009",
+      "simple": { "limit": 20, "period": 60 }
+    },
+    {
+      "name": "CSP_LIMITER",
+      "namespace_id": "1010",
       "simple": { "limit": 20, "period": 60 }
     }
   ],

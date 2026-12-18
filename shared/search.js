@@ -121,8 +121,31 @@ function codesOf(set) {
   return [...new Set(forms.filter(Boolean).map((c) => fold(c).replace(/ /g, '')))];
 }
 
-/** Prepares a catalogue file for searching (about 100 ms for the English one). */
+/** Prepares a catalogue file for searching (about 40 ms for the English one on a computer, far more on a phone). */
 export function buildIndex(catalogue) {
+  const steps = indexing(catalogue);
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+  }
+}
+
+/** buildIndex in slices of a few milliseconds, so a phone keeps answering taps while it works. */
+export async function buildIndexInSlices(catalogue, sliceMs = 8) {
+  const steps = indexing(catalogue);
+  let began = Date.now();
+  for (;;) {
+    const { done, value } = steps.next();
+    if (done) return value;
+    if (Date.now() - began >= sliceMs) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      began = Date.now();
+    }
+  }
+}
+
+// Pauses (yields) every few hundred cards; buildIndex never stops at them.
+function* indexing(catalogue) {
   const { sets, cards, rarities, lang } = catalogue;
   const names = new Map(); // word -> card positions
   const joined = new Map(); // two neighbouring words run together ("hooh") -> card positions
@@ -148,6 +171,7 @@ export function buildIndex(catalogue) {
 
   const years = sets.map((s) => Number(String(s.released || '').slice(0, 4)) || 1996);
   for (let i = 0; i < cards.length; i += 1) {
+    if (i % 500 === 499) yield;
     const [s, number, name, rarity, hasImage] = cards[i];
     const set = sets[s];
     ids.set(idOf(lang, set, cards[i]), i);
@@ -164,6 +188,7 @@ export function buildIndex(catalogue) {
     secret[i] = set.total > 0 && Number(n) > set.total ? 1 : 0;
     boost[i] = (years[s] - 1996) / 40 + (secret[i] ? 0.8 : 0) + (hasImage ? 0.2 : 0) - (ODD_SETS.test(set.name) ? 1 : 0);
   }
+  yield;
   // Found by the number printed on them too.
   const reprints = new Map(); // card position -> printed total
   for (const { id, number, setTotal } of REPRINTS) {

@@ -10,6 +10,7 @@ import Stage from '../portfolio/Stage';
 import Total from '../portfolio/Total';
 import { money, relativeDate, space, type } from '../theme';
 import { Brand, Button, Chip, ChipRow, EmptyState, IconButton, Sheet, Skeleton, TextField, useStyles, useToast } from '../ui';
+import { takeInlinePortfolio } from './sharedPortfolio';
 
 const styles = (c) => ({
   bar: { minHeight: 56, paddingLeft: space.lg, paddingRight: space.lg, flexDirection: 'row', alignItems: 'center', gap: space.xs },
@@ -84,7 +85,7 @@ const headline = (name) => (!name || name === UNNAMED ? 'A Pokémon card collect
 export default function PublicPortfolioScreen({ id, onStart }) {
   const s = useStyles(styles);
   const { width: windowWidth } = useWindowDimensions();
-  const [portfolio, setPortfolio] = useState(null);
+  const [portfolio, setPortfolio] = useState(() => takeInlinePortfolio(id));
   const [error, setError] = useState(null);
   const [tries, setTries] = useState(0);
   const [reporting, setReporting] = useState(false);
@@ -92,6 +93,7 @@ export default function PublicPortfolioScreen({ id, onStart }) {
   const { open } = useNav();
 
   useEffect(() => {
+    if (portfolio?.id === id && !tries) return undefined; // it came with the page
     const controller = new AbortController();
     setError(null);
     api.portfolio(id, { signal: controller.signal }).then(setPortfolio, (e) => controller.signal.aborted || setError(e));

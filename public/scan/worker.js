@@ -2,8 +2,12 @@
 //   in:  {id, type: 'load'}  or  {id, type: 'identify', image: {data, width, height}} (RGBA bytes)
 //   out: {id, result} or {id, error}, and {type: 'progress', value: 0..1} while loading
 // The files are made by scripts/recognition. version.json lists them, with their sizes and versions, and the verdict thresholds.
-import * as ort from './ort.wasm.bundle.min.mjs';
-import { buildIndex, cardMatrix, flip, isCardShaped, isClear, pyramid, quadInPicture, rank, sample, scores, similarity, textStrips, wholeInput, wholeMatrix } from './pipeline.js';
+// The app starts this file as worker.js?v=<version> (src/assetVersions.js), and the same version goes on every
+// file it loads, so a page never runs a mix of an old and a new scanner after a deploy.
+const v = new URL(import.meta.url).search;
+// Loaded with the first message, so the page's messages are never missed while they download.
+let ort;
+let P;
 
 const FORMAT = 1;
 let loading = null;
@@ -29,7 +33,8 @@ async function download({ name: file, version, size }, onBytes) {
 }
 
 async function load() {
-  const info = await (await fetch(new URL('version.json', import.meta.url))).json();
+  [ort, P] = await Promise.all([import(`./ort.wasm.bundle.min.mjs${v}`), import(`./pipeline.js${v}`)]);
+  const info = await (await fetch(new URL(`version.json${v}`, import.meta.url))).json();
   if (info.format !== FORMAT) throw new Error('The scanner files are from a different version.');
   const { files } = info;
   const total = Object.values(files).reduce((sum, f) => sum + f.size, 0);
@@ -48,7 +53,9 @@ async function load() {
   const corners = await start(data.corners);
   const embed = await start(data.embed);
   const text = await start(data.text);
-  const index = buildIndex(data.vectors.buffer, info.dim, JSON.parse(new TextDecoder().decode(data.cards)));
+  // The runtime is running now: let go of its 15 MB download, which phones are short of.
+  ort.env.wasm.wasmBinary = undefined;
+  const index = P.buildIndex(data.vectors.buffer, info.dim, JSON.parse(new TextDecoder().decode(data.cards)));
   const wording = new Int8Array(data.wording.buffer);
   if (wording.length !== index.ids.length * info.textDim) throw new Error('The card index is damaged.');
   const engine = { info, corners, embed, text, index, wording };
@@ -65,24 +72,24 @@ async function identify(engine, image, warmUp = false) {
   const t0 = performance.now();
   const { info, index } = engine;
   const { corner, card, text, margin, thresholds } = info;
-  const levels = pyramid(image);
+  const levels = P.pyramid(image);
 
-  const m = wholeMatrix(levels[0], corner.w, corner.h);
-  const found = await run(engine.corners, wholeInput(levels, m, corner.w, corner.h), corner.w, corner.h);
-  const quad = quadInPicture(found.corners.data, m, corner.w, corner.h);
+  const m = P.wholeMatrix(levels[0], corner.w, corner.h);
+  const found = await run(engine.corners, P.wholeInput(levels, m, corner.w, corner.h), corner.w, corner.h);
+  const quad = P.quadInPicture(found.corners.data, m, corner.w, corner.h);
   const w = levels[0].w;
   const h = levels[0].h;
   // No card outline? Assume the app's own framing: the card with a tenth added all round.
   const framed = [[w / 12, h / 12], [(w * 11) / 12, h / 12], [(w * 11) / 12, (h * 11) / 12], [w / 12, (h * 11) / 12]];
 
   const look = async (q) => {
-    const { vector } = await run(engine.embed, sample(levels, cardMatrix(q, card.w, card.h, margin), card.w, card.h), card.w, card.h);
-    return { quad: q, ...rank(index, scores(index, vector.data)) };
+    const { vector } = await run(engine.embed, P.sample(levels, P.cardMatrix(q, card.w, card.h, margin), card.w, card.h), card.w, card.h);
+    return { quad: q, ...P.rank(index, P.scores(index, vector.data)) };
   };
-  const first = isCardShaped(quad) ? quad : framed;
+  const first = P.isCardShaped(quad) ? quad : framed;
   let best = await look(first);
   if (best.score < thresholds.retry && !warmUp) {
-    for (const q of [flip(first), ...(first === quad ? [framed] : [])]) {
+    for (const q of [P.flip(first), ...(first === quad ? [framed] : [])]) {
       const again = await look(q);
       if (again.score > best.score) best = again;
       if (best.score >= thresholds.retry) break;
@@ -94,10 +101,10 @@ async function identify(engine, image, warmUp = false) {
   let english = false;
   if (status === 'check' || warmUp) {
     const rows = text.rows.reduce((n, [a, b]) => n + b - a, 0);
-    const read = await run(engine.text, textStrips(levels, best.quad, text, margin), text.w, rows);
+    const read = await run(engine.text, P.textStrips(levels, best.quad, text, margin), text.w, rows);
     english = read.english.data[0] >= thresholds.english;
-    if (isClear(best, thresholds)) {
-      english &&= similarity(engine.wording, best.best, read.wording.data) >= thresholds.wording;
+    if (P.isClear(best, thresholds)) {
+      english &&= P.similarity(engine.wording, best.best, read.wording.data) >= thresholds.wording;
       status = english ? 'sure' : 'check';
       reason = english ? null : 'language';
     }

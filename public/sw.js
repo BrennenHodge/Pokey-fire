@@ -1,20 +1,20 @@
 // Poke Fire service worker: opens the app offline or on a weak connection.
-//  - The app page: network first, but after 2.5 s the saved copy. Other pages (/p/...): network, or offline.html.
+//  - The app page: the saved copy at once, and the latest saved in the background for next time (the app then
+//    offers to reload). Other pages (/p/...): network, or offline.html. Navigation preload starts both requests early.
 //  - /_expo, /assets, /icons: cache first (their names change when their contents do).
 //  - /data and /scan: the saved copy at once, checked for a newer one in the background unless its address has
 //    a version (?v=). Saved on first use, except the English card list, which search needs offline.
 //  - Card pictures: cache first, the 1500 most recently seen. Not TCGplayer's: its server doesn't let a worker read them.
 //  - /legal: the latest, or offline the saved copy. The same for card details, the only part of /api that's saved.
-const VERSION = 'v5';
-const SHELL = `shell-${VERSION}`;
-const STATIC = `static-${VERSION}`;
+// A new name throws a cache away when this worker takes over. The page moved to v6 to be saved with its headers.
+const SHELL = 'shell-v6';
+const STATIC = 'static-v5';
 // These outlive VERSION: clearing them would mean downloading megabytes again.
 const IMAGES = 'card-images-v4';
 const DATA = 'data-v1';
 const CARDS = 'cards-v1';
 const KEEP = [SHELL, STATIC, IMAGES, DATA, CARDS];
 
-const PAGE_TIMEOUT = 2500;
 const MAX_IMAGES = 1500;
 const MAX_CARDS = 500;
 const LEGAL = ['/legal/privacy.html', '/legal/terms.html', '/legal/about.html', '/legal/legal.css'];
@@ -56,16 +56,25 @@ async function saveFiles(html) {
   return files;
 }
 
-const pageResponse = (html) => new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+// The page's security headers go with it: the copy served from here is the one the browser enforces.
+const PAGE_HEADERS = ['content-security-policy', 'content-security-policy-report-only', 'referrer-policy', 'permissions-policy', 'x-content-type-options'];
 
-/** Makes this the page that opens offline, once all its files are saved. Keeps the last version's files for tabs still running it. */
-async function adopt(html) {
+const pageResponse = (html, from) => {
+  const headers = new Headers({ 'Content-Type': 'text/html; charset=utf-8' });
+  for (const name of PAGE_HEADERS) if (from?.get(name)) headers.set(name, from.get(name));
+  return new Response(html, { headers });
+};
+
+/** Makes this the page that opens, once all its files are saved. Keeps the last version's files for tabs still running it. */
+async function adopt(html, headers) {
   const shell = await caches.open(SHELL);
   const before = await (await shell.match('/'))?.text();
-  if (before && appFiles(before).join() === appFiles(html).join()) return;
-  const keep = await saveFiles(html);
-  if (before) for (const file of await saveFiles(before).catch(() => appFiles(before))) keep.add(file);
-  await shell.put('/', pageResponse(html));
+  if (before === html) return;
+  const sameFiles = before && appFiles(before).join() === appFiles(html).join();
+  const keep = sameFiles ? null : await saveFiles(html);
+  if (keep && before) for (const file of await saveFiles(before).catch(() => appFiles(before))) keep.add(file);
+  await shell.put('/', pageResponse(html, headers));
+  if (!keep) return;
   const cache = await caches.open(STATIC);
   for (const request of await cache.keys()) {
     const { pathname } = new URL(request.url);
@@ -73,27 +82,27 @@ async function adopt(html) {
   }
 }
 
+const adoptPage = async (response) => response.ok && adopt(await response.text(), response.headers);
+
 async function install() {
   const shell = await caches.open(SHELL);
   await shell.addAll(['/manifest.json', '/icons/icon-192.png']);
   // Cloudflare redirects /offline.html to /offline, and browsers refuse a redirected response for a page, so store a plain copy.
   const offline = await fetch('/offline.html', { cache: 'no-cache' });
-  if (offline.ok) await shell.put('/offline.html', pageResponse(await offline.text()));
-  const page = await fetch('/', { cache: 'no-cache' });
-  if (page.ok) await adopt(await page.text());
+  if (offline.ok) await shell.put('/offline.html', pageResponse(await offline.text(), offline.headers));
+  await adoptPage(await fetch('/', { cache: 'no-cache' }));
   await Promise.all(LEGAL.map((path) => shell.add(path).catch(() => {})));
 }
 
+/** The page from the network, started by navigation preload where the browser has it. */
+const fromNetwork = async (event) => (await event.preloadResponse) || fetch(event.request);
+
+// Waiting for the network on every open would make a weak connection feel like a slow app. The saved page is
+// always complete (adopt saves its scripts first), and a newer one is saved for next time.
 async function openApp(event) {
-  const network = fetch(event.request);
-  event.waitUntil(
-    network
-      .then((response) => response.ok && response.clone().text().then(adopt))
-      .catch(() => {}),
-  );
-  const slow = new Promise((resolve) => setTimeout(resolve, PAGE_TIMEOUT));
-  const first = await Promise.race([network.catch(() => null), slow]);
-  return first || (await caches.match('/', { cacheName: SHELL })) || network.catch(offlinePage);
+  const network = fromNetwork(event);
+  event.waitUntil(network.then((response) => adoptPage(response.clone())).catch(() => {}));
+  return (await caches.match('/', { cacheName: SHELL })) || network.catch(offlinePage);
 }
 
 const offlinePage = async () => (await caches.match('/offline.html')) || Response.error();
@@ -105,7 +114,7 @@ async function checkVersion(client, running) {
   const html = await page.text();
   const latest = appScripts(html);
   if (!latest.length || latest.join() === running.join()) return;
-  await adopt(html);
+  await adopt(html, page.headers);
   client.postMessage({ type: 'NEW_VERSION' });
 }
 
@@ -174,24 +183,32 @@ async function dataFile(event) {
   return saved;
 }
 
+// Under the same address the app asks for (src/catalogue.js): the list's version is in /data/versions.json.
 async function saveCatalogue() {
   if (self.navigator?.connection?.saveData) return;
-  const url = new URL(CATALOGUE, self.location).href;
+  const versions = await fetch('/data/versions.json', { cache: 'no-cache' })
+    .then((r) => r.json())
+    .catch(() => ({}));
+  const url = new URL(`${CATALOGUE}?v=${versions.en ?? ''}`, self.location).href;
   const cache = await caches.open(DATA);
   if (await cache.match(url)) return;
   const response = await fetch(url);
-  if (response.ok && !isPage(response)) await cache.put(url, response);
+  if (response.ok && !isPage(response)) {
+    await cache.put(url, response);
+    await dropOtherVersions(cache, url);
+  }
 }
 
 /** A page other than the app. Offline: the saved copy of a legal page, or a page that says so. */
-async function otherPage({ request }) {
+async function otherPage(event) {
+  const { request } = event;
   try {
-    return await fetch(request);
+    return await fromNetwork(event);
   } catch {
     const path = new URL(request.url).pathname.replace(/(\.html)?$/, '.html');
     const saved = LEGAL.includes(path) && (await caches.match(path, { cacheName: SHELL }));
     // A plain copy, for the same reason as offline.html.
-    return saved ? pageResponse(await saved.text()) : offlinePage();
+    return saved ? pageResponse(await saved.text(), saved.headers) : offlinePage();
   }
 }
 
@@ -227,10 +244,11 @@ self.addEventListener('install', (event) => event.waitUntil(install()));
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) => Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
+    Promise.all([
+      caches.keys().then((keys) => Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k)))),
+      // Starts fetching a page while this worker wakes up.
+      self.registration?.navigationPreload?.enable().catch(() => {}),
+    ]).then(() => self.clients.claim()),
   );
 });
 

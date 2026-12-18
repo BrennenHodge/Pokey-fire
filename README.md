@@ -83,6 +83,15 @@ This shows each day's scans, how they turned out, what they cost, and the shared
 npx wrangler kv key put "portfolio:<link id>" '{"gone":true}' --binding PORTFOLIOS --remote
 ```
 
+### Security headers
+
+The app's pages send a full Content-Security-Policy in report-only mode (`server/src/security.js`; `npm run build:web` stamps it into `dist/_headers` with the hashes of the page's inline scripts). Browsers report what would have been blocked to `/api/csp-report`, which logs one line per report (`"event":"csp"`) in the Worker's logs. When those stay quiet for a couple of weeks, enforce it: send the same policy as `content-security-policy` in `security.js` and `scripts/stamp-build.mjs`.
+
+### Files the build makes
+
+- `src/assetVersions.js`: fingerprints of the scanner and card list, so each deploy downloads them at a new address. `npm run build:web` and `npm run build:catalogue` remake it; `node scripts/asset-versions.mjs` does it by hand.
+- `public/icons/launch/`: what an iPhone shows while the Home Screen app starts. After changing the splash in `public/index.html`: `node scripts/build-launch-images.mjs <folder with node_modules/playwright>`.
+
 ### Phone apps
 
 ```bash

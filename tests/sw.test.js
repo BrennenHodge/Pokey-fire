@@ -76,7 +76,7 @@ function startWorker(site, caches) {
     skipWaiting: vi.fn(),
     clients: { claim: vi.fn() },
   };
-  vm.runInNewContext(String(read('public/sw.js')), { self, caches, fetch: site.fetch, URL, Response, Request, setTimeout, Math, console });
+  vm.runInNewContext(String(read('public/sw.js')), { self, caches, fetch: site.fetch, URL, Response, Request, Headers, setTimeout, Math, console });
   const emit = async (type, fields = {}) => {
     const waits = [];
     let answer;
@@ -88,6 +88,12 @@ function startWorker(site, caches) {
   return {
     self,
     emit,
+    /** The answer alone, without waiting for what the worker carries on doing after it. */
+    answer: (request) => {
+      let answer;
+      listeners.fetch({ request, waitUntil: () => {}, respondWith: (p) => (answer = p) });
+      return answer;
+    },
     get: (path, { mode = 'cors', method = 'GET' } = {}) => {
       const url = absolute(path);
       return emit('fetch', { request: { url, mode, method, headers: new Headers() } });
@@ -110,7 +116,7 @@ beforeEach(async () => {
 
 describe('installing', () => {
   it('saves the page, its script, the parts loaded later and the icon font', () => {
-    expect(cached('shell-v5')).toContain('/');
+    expect(cached('shell-v6')).toContain('/');
     expect(cached('static-v5').sort()).toEqual(['/_expo/static/js/web/App-a.js', '/_expo/static/js/web/Card-a.js', '/assets/icons.a.ttf']);
   });
 
@@ -123,17 +129,45 @@ describe('installing', () => {
   it('clears old caches but keeps card pictures and data', async () => {
     for (const name of ['shell-v4', 'static-v4', 'card-images-v4', 'data-v1']) await caches.open(name);
     await worker.emit('activate');
-    expect([...caches.stores.keys()].sort()).toEqual(['card-images-v4', 'data-v1', 'shell-v5', 'static-v5']);
+    expect([...caches.stores.keys()].sort()).toEqual(['card-images-v4', 'data-v1', 'shell-v6', 'static-v5']);
   });
 });
 
 describe('opening the app', () => {
-  it('uses the network when it answers, and saves a new version for offline', async () => {
+  it('opens the saved app at once, and saves a new version for next time', async () => {
     site.version = 'b';
-    expect(await (await worker.visit('/?tab=search')).text()).toContain('App-b.js');
+    expect(await (await worker.visit('/?tab=search')).text()).toContain('App-a.js');
+    expect(await (await worker.visit('/')).text()).toContain('App-b.js');
     site.online = false;
     expect(await (await worker.visit('/')).text()).toContain('App-b.js');
     expect(cached('static-v5')).toContain('/_expo/static/js/web/Card-b.js');
+  });
+
+  it('uses the network when nothing is saved yet', async () => {
+    await caches.delete('shell-v6');
+    site.version = 'b';
+    expect(await (await worker.visit('/')).text()).toContain('App-b.js');
+  });
+
+  it('uses the page navigation preload already fetched', async () => {
+    await caches.delete('shell-v6');
+    const preloaded = new Response('<html>preloaded</html>', { headers: { 'content-type': 'text/html' } });
+    const response = await worker.emit('fetch', { request: { url: absolute('/'), mode: 'navigate', method: 'GET', headers: new Headers() }, preloadResponse: Promise.resolve(preloaded) });
+    expect(await response.text()).toBe('<html>preloaded</html>');
+    expect(site.calls).not.toContain('/?');
+  });
+
+  it('keeps the page’s security headers with the saved copy', async () => {
+    site.version = 'b';
+    site.files['/'] = () => new Response(page('b').body, { headers: { 'content-type': 'text/html', 'content-security-policy': "frame-ancestors 'none'" } });
+    await worker.visit('/');
+    expect((await worker.visit('/')).headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+  });
+
+  it('saves a changed page even when its scripts are the same', async () => {
+    site.files['/'] = () => new Response('<html><b>new words</b><script src="/_expo/static/js/web/App-a.js"></script></html>', { headers: { 'content-type': 'text/html' } });
+    await worker.visit('/');
+    expect(await (await worker.visit('/')).text()).toContain('new words');
   });
 
   it('keeps the previous version’s scripts for pages still running it, and drops older ones', async () => {
@@ -147,17 +181,18 @@ describe('opening the app', () => {
     expect(scripts.filter((f) => f.includes('-c.')).length).toBe(2);
   });
 
-  it('opens the saved app after 2.5 seconds of waiting', async () => {
+  it('never waits for a slow network when a page is saved', async () => {
     vi.useFakeTimers();
     try {
       worker = startWorker(site, caches);
       site.delay = 20000;
       site.version = 'b';
-      const opening = worker.visit('/');
-      await vi.advanceTimersByTimeAsync(21000);
+      const opening = worker.answer({ url: absolute('/'), mode: 'navigate', method: 'GET', headers: new Headers() });
+      let answered = false;
+      opening.then(() => (answered = true));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(answered).toBe(true);
       await vi.advanceTimersByTimeAsync(60000);
-      // The saved copy, not what the network eventually sent.
-      expect(await (await opening).text()).toContain('App-a.js');
     } finally {
       vi.useRealTimers();
     }
@@ -189,7 +224,7 @@ describe('opening the app', () => {
   it('never shows the app in place of a shared portfolio', async () => {
     site.version = 'b';
     expect(await (await worker.visit('/p/abcdefghij')).text()).toContain('App-b.js');
-    expect(await (await (await caches.open('shell-v5')).match('/')).text()).toContain('App-a.js');
+    expect(await (await (await caches.open('shell-v6')).match('/')).text()).toContain('App-a.js');
     site.online = false;
     expect(await (await worker.visit('/p/abcdefghij')).text()).toBe('offline page');
   });
@@ -244,13 +279,18 @@ describe('other requests', () => {
   });
 
   it('saves the card list once, so that search works offline from the start', async () => {
-    site.files['/data/catalogue-en.json'] = () => new Response('cards', { headers: { etag: 'x' } });
+    let version = 'abc';
+    site.files['/data/versions.json'] = () => Response.json({ en: version });
+    site.files['/data/catalogue-en.json'] = (_options, url) => new Response(`cards ${url.search}`, { headers: { etag: 'x' } });
     const check = () => worker.emit('message', { data: { type: 'CHECK_VERSION', running: ['/_expo/static/js/web/App-a.js'] }, source: { postMessage: vi.fn() } });
     await check();
     await check();
     expect(site.calls.filter((p) => p === '/data/catalogue-en.json')).toHaveLength(1);
+    version = 'def';
+    await check();
+    expect(cached('data-v1')).toEqual(['/data/catalogue-en.json?v=def']);
     site.online = false;
-    expect(await (await worker.get('/data/catalogue-en.json')).text()).toBe('cards');
+    expect(await (await worker.get('/data/catalogue-en.json?v=def')).text()).toBe('cards ?v=def');
   });
 
   it('serves data files from the saved copy and checks for a newer one behind it', async () => {
@@ -317,7 +357,13 @@ describe('index.html', () => {
   });
 
   it('points at icons that exist', () => {
-    const { icons, shortcuts } = JSON.parse(read('public/manifest.json'));
-    for (const { src } of [...icons, ...shortcuts.flatMap((s) => s.icons)]) expect(existsSync(new URL(`../public${src}`, import.meta.url))).toBe(true);
+    const { icons, shortcuts, screenshots } = JSON.parse(read('public/manifest.json'));
+    for (const { src } of [...icons, ...shortcuts.flatMap((s) => s.icons), ...screenshots]) expect(existsSync(new URL(`../public${src}`, import.meta.url))).toBe(true);
+  });
+
+  it('points at launch images that exist', () => {
+    const images = [...html.matchAll(/rel="apple-touch-startup-image"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+    expect(images.length).toBeGreaterThan(20);
+    for (const src of images) expect(existsSync(new URL(`../public${src}`, import.meta.url)), src).toBe(true);
   });
 });

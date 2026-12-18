@@ -5,7 +5,7 @@ import { backupLine, backupStatus, codeFile, codeRows, findCode, nudgeDue, readC
 import { goPrivate } from '../src/settings/goPrivate';
 import { addsCopies, decodeFile, fingerprint, MAX_BYTES, rememberImport, rowDetail, runImport, summarize } from '../src/settings/importInfo';
 import { legalLink, readLegalPage } from '../src/settings/legalText';
-import { installWay } from '../src/installPrompt';
+import { installWay } from '../src/installHelp';
 import { getSetting, setSetting } from '../src/store';
 import { toCode } from '../src/store/recovery';
 
@@ -261,8 +261,7 @@ describe('installing', () => {
   const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15';
   const android = 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Mobile Safari/537.36';
   it.each([
-    ['Android that can ask', { ua: android, canPrompt: true }, 'prompt'],
-    ['Android that can’t', { ua: android }, null],
+    ['Android, which asks by itself', { ua: android }, null],
     ['iPhone', { ua: iphone, touchPoints: 5 }, 'ios'],
     ['iPad', { ua: ipad, touchPoints: 5 }, 'ios'],
     ['Mac', { ua: ipad, touchPoints: 0 }, null],

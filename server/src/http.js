@@ -1,4 +1,5 @@
 // Request plumbing shared by every API route: the router, body reading and JSON answers.
+import { BASE_HEADERS, pageHeaders } from './security.js';
 
 /** Throw this to answer with a message that is safe to show people. */
 export class HttpError extends Error {
@@ -26,7 +27,7 @@ function jsonResponse(status, body, headers = {}) {
 const errorResponse = (err) => jsonResponse(err.status, err.code ? { error: err.message, code: err.code } : { error: err.message });
 
 // Counts the bytes that actually arrive: a content-length header can be missing or wrong.
-async function readText(request, maxBytes) {
+export async function readText(request, maxBytes) {
   const tooLarge = () => new HttpError(413, 'That’s too much to send at once.', 'too-large');
   if (Number(request.headers.get('content-length')) > maxBytes) throw tooLarge();
   if (!request.body) return '';
@@ -106,13 +107,29 @@ async function runRoute(route, match, request, url, services) {
   return result instanceof Response ? result : jsonResponse(...result);
 }
 
+/**
+ * The app's page, changed by `edit(html)` if given, with its security headers (public/_headers only covers
+ * the files Cloudflare serves without the Worker).
+ */
+export async function appPage(services, { edit = (html) => html, status = 200 } = {}) {
+  const page = await services.asset('/');
+  const html = edit(await page.text());
+  // The app's own page headers, except the ones that describe the file it came from.
+  const headers = new Headers(page.headers);
+  for (const name of ['etag', 'last-modified', 'content-length', 'content-encoding']) headers.delete(name);
+  for (const [name, value] of Object.entries(pageHeaders(html))) headers.set(name, value);
+  headers.set('content-type', 'text/html; charset=utf-8');
+  headers.set('cache-control', 'no-cache');
+  return new Response(html, { status, headers });
+}
+
 // Any address without a file is the app's own page, but only for a person opening it. A script from before
 // the last deploy must be a 404: a page in its place would be cached as that script for a year.
 async function staticFile(request, path, services) {
   const response = await services.asset(path);
   if (response.status !== 404) return response;
   const wantsPage = request.headers.get('accept')?.includes('text/html') && !/\.[a-z]\w*$/i.test(path);
-  return wantsPage ? services.asset('/') : new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+  return wantsPage ? appPage(services) : new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
 }
 
 /** Turns a list of routes into handle(request, services) -> Response. Anything else is a static file. */
@@ -145,7 +162,7 @@ export function router(routes) {
     if (isApi) console.log(JSON.stringify({ method: request.method, route: found?.route.path ?? null, status: response.status, ms: Date.now() - started }));
     if (!isApi && request.method !== 'HEAD') return response;
     const headers = new Headers(response.headers);
-    if (isApi) for (const [name, value] of Object.entries({ ...CORS, 'x-content-type-options': 'nosniff' })) headers.set(name, value);
+    if (isApi) for (const [name, value] of Object.entries({ ...CORS, ...BASE_HEADERS })) headers.set(name, value);
     return new Response(request.method === 'HEAD' ? null : response.body, { status: response.status, headers });
   };
 }

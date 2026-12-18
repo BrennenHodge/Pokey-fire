@@ -35,7 +35,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c card-list
-          git commit -m 'Update the card list' -- public/data
+          git commit -m 'Update the card list' -- public/data src/assetVersions.js
           git push --force origin card-list
           if [ "$(gh pr list --head card-list --state open --json number --jq length)" = 0 ]; then
             gh pr create --head card-list --title 'Update the card list' --body 'New cards and card links from TCGdex, TCGplayer and Cardmarket. Merge, then deploy.'

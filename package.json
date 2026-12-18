@@ -8,10 +8,10 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "build:web": "expo export --platform web --clear",
+    "build:web": "node scripts/asset-versions.mjs && expo export --platform web --clear && node scripts/stamp-build.mjs",
     "deploy": "npm run build:web && wrangler deploy",
     "test": "vitest run",
-    "build:catalogue": "node scripts/crawl-tcgdex.mjs && node scripts/build-catalogue.mjs",
+    "build:catalogue": "node scripts/crawl-tcgdex.mjs && node scripts/build-catalogue.mjs && node scripts/asset-versions.mjs",
     "sync:prices": "node scripts/sync-prices.mjs"
   },
   "dependencies": {

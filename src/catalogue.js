@@ -1,8 +1,9 @@
 // The card catalogue, kept in memory: every card and set in one language, searchable without a
 // connection. English is about 220 KB to download, Japanese 480 KB, so each loads when it's first needed.
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import { briefOf, buildIndex } from '../shared/search.js';
+import { briefOf, buildIndexInSlices } from '../shared/search.js';
 import { api, SITE_URL } from './api';
+import versions from './assetVersions';
 import { useOnline } from './ui/useOnline';
 
 const PROBLEM = 'The card list couldn’t be loaded. Check your connection and try again.';
@@ -23,7 +24,8 @@ function setState(lang, state) {
 }
 
 async function download(lang) {
-  const url = `${SITE_URL}/data/catalogue-${lang}.json`;
+  // The version makes a new card list a new address, so nobody searches yesterday's from a cache.
+  const url = `${SITE_URL}/data/catalogue-${lang}.json?v=${versions.data[lang] ?? ''}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
@@ -31,7 +33,7 @@ async function download(lang) {
     if (!response.ok) throw new Error(`${url}: ${response.status}`);
     const catalogue = await response.json();
     keepOffline(url);
-    return { catalogue, index: buildIndex(catalogue) };
+    return { catalogue, index: await buildIndexInSlices(catalogue) };
   } finally {
     clearTimeout(timer);
   }

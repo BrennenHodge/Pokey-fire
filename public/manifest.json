@@ -15,6 +15,11 @@
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
+  "screenshots": [
+    { "src": "/icons/screenshots/collection-narrow.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Your collection and what it's worth" },
+    { "src": "/icons/screenshots/search-narrow.jpg", "sizes": "780x1688", "type": "image/jpeg", "form_factor": "narrow", "label": "Search every card, in English and Japanese" },
+    { "src": "/icons/screenshots/collection-wide.jpg", "sizes": "1280x800", "type": "image/jpeg", "form_factor": "wide", "label": "Your collection and what it's worth" }
+  ],
   "shortcuts": [
     { "name": "Scan a card", "url": "/?tab=scan", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
     { "name": "My collection", "url": "/?tab=collection", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },

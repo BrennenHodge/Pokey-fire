@@ -1,8 +1,10 @@
 import React from 'react';
 import { Text, View } from 'react-native';
+import { useInstallWay } from '../installHelp';
 import { useNav } from '../nav';
 import { type, useTheme } from '../theme';
 import { Button } from '../ui';
+import InstallSteps from './InstallSteps';
 import { Group, Question } from './parts';
 
 const SCAN_TIPS = ['Lay the card flat on a plain, dark surface.', 'Keep the whole card in the frame, and take it out of a shiny sleeve.', 'Tilt away from lamps: glare hides the number in the corner.'];
@@ -10,6 +12,7 @@ const SCAN_TIPS = ['Lay the card flat on a plain, dark surface.', 'Keep the whol
 /** Short answers to what people ask most. */
 export default function Help() {
   const { open } = useNav();
+  const install = useInstallWay();
   return (
     <Group title="Help">
       <Question title="Why does it ask which version I have?">
@@ -30,6 +33,12 @@ export default function Help() {
         <Answer>Sign in on this phone, then sign in the same way on the new one. Your cards will be there.</Answer>
         <More label="Open my account" onPress={() => open('account')} />
       </Question>
+      {install ? (
+        <Question title="How do I add it to my Home Screen?">
+          <Answer>It opens full screen, works offline, and Safari keeps your cards even if you don’t visit for a while.</Answer>
+          <InstallSteps inApp={install === 'ios-in-app'} />
+        </Question>
+      ) : null}
       <Question title="Can I bring my cards from another app?">
         <Answer>Yes. Export them from Collectr, TCGplayer or a spreadsheet as a CSV file, then import that file here.</Answer>
         <More label="Import cards" onPress={() => open('import')} />
