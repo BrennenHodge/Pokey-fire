@@ -1,0 +1,42 @@
+name: Card list
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix server
+      - run: npm run build:catalogue
+      # A pull request opened here doesn't start the test workflow.
+      - run: npm test
+      - name: Open a pull request if anything changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- public/data; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c card-list
+          git commit -m 'Update the card list' -- public/data
+          git push --force origin card-list
+          if [ "$(gh pr list --head card-list --state open --json number --jq length)" = 0 ]; then
+            gh pr create --head card-list --title 'Update the card list' --body 'New cards and card links from TCGdex, TCGplayer and Cardmarket. Merge, then deploy.'
+          fi

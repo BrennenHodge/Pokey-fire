@@ -1,0 +1,74 @@
+{
+ "format": 1,
+ "dim": 128,
+ "textDim": 64,
+ "cards": 21256,
+ "margin": 0.02,
+ "corner": {
+  "w": 160,
+  "h": 224
+ },
+ "card": {
+  "w": 208,
+  "h": 288
+ },
+ "text": {
+  "w": 320,
+  "h": 448,
+  "rows": [
+   [
+    0,
+    64
+   ],
+   [
+    256,
+    448
+   ]
+  ]
+ },
+ "thresholds": {
+  "score": 0.72,
+  "lead": 0.2,
+  "wording": 0.64,
+  "english": 1,
+  "retry": 0.65,
+  "none": 0.6
+ },
+ "files": {
+  "runtime": {
+   "name": "ort-wasm-simd-threaded.wasm",
+   "size": 14848852,
+   "version": "4b884c203b"
+  },
+  "corners": {
+   "name": "corners.onnx",
+   "size": 1348609,
+   "version": "5a9062e967"
+  },
+  "embed": {
+   "name": "embed.onnx",
+   "size": 1770730,
+   "version": "13457b564d"
+  },
+  "text": {
+   "name": "text.onnx",
+   "size": 1586494,
+   "version": "ba189ef0ca"
+  },
+  "vectors": {
+   "name": "vectors.bin",
+   "size": 2720768,
+   "version": "8d4e778944"
+  },
+  "wording": {
+   "name": "wording.bin",
+   "size": 1360384,
+   "version": "12e39abc83"
+  },
+  "cards": {
+   "name": "cards.json",
+   "size": 250717,
+   "version": "9122becc30"
+  }
+ }
+}

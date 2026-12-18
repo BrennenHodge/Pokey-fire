@@ -1,170 +1,176 @@
-// Card identification: a vision model (xAI Grok, or Claude) reads the printed
-// details off the photo, then we match that reading against TCGdex to find the
-// exact card and its prices.
-import Anthropic from '@anthropic-ai/sdk';
-import { getCard, getSets, searchCards, setIdOf, suggestVariant } from './tcgdex.js';
+// Decides which catalogue card a reading of a photo means, and how sure we are.
+import { REPRINTS } from '../../shared/reprints.js';
+import { briefOf, distance, fold, isJapanese, normNumber } from '../../shared/search.js';
+import { needsChoice, suggestVariant } from '../../shared/variants.js';
+import { candidatesFor, getCards, loadIndex } from './catalogue.js';
 
-const XAI_MODEL = process.env.XAI_MODEL || 'grok-4.7';
-const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
+const MAX_MATCHES = 6;
+const LANGS = ['en', 'ja']; // the languages we have a catalogue for
 
-/** Which vision provider is configured: xAI wins when both keys are set. */
-export function identifyProvider() {
-  if (process.env.XAI_API_KEY) return 'xai';
-  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) return 'anthropic';
-  return null;
-}
-export const identifyConfigured = () => identifyProvider() !== null;
-
-let anthropic = null;
-function getAnthropic() {
-  if (!anthropic) anthropic = new Anthropic();
-  return anthropic;
+/** Catalogue cards with the reprints of this card added, each under its printed number. */
+export function withReprints(reading, candidates) {
+  if (reading.lang !== 'en') return candidates;
+  const reprints = REPRINTS.filter((c) => numberMatch(reading, c) === 'same' && nameMatch(reading.name, c.name));
+  return [...reprints, ...candidates.filter((c) => !reprints.some((r) => r.id === c.id))];
 }
 
-const READING_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['is_pokemon_card', 'name', 'number', 'set_total', 'set_name', 'set_code', 'language', 'finish', 'first_edition', 'shadowless', 'confidence', 'notes'],
-  properties: {
-    is_pokemon_card: { type: 'boolean', description: 'False if the photo is not a Pokémon TCG card' },
-    name: { type: 'string', description: 'Card name exactly as printed, including suffixes like "ex", "V", "VMAX", "GX". Empty if unreadable.' },
-    number: { type: 'string', description: 'Collector number before the slash, as printed (e.g. "199" from "199/165", "TG05", "SWSH050"). Empty if unreadable.' },
-    set_total: { type: 'string', description: 'Number after the slash in the collector number (e.g. "165"). Empty if none.' },
-    set_name: { type: 'string', description: 'Best guess of the expansion name from the set symbol, regulation mark, era and card style. Empty if unsure.' },
-    set_code: { type: 'string', description: 'Printed set abbreviation if visible near the number (e.g. "MEW", "PAL"). Empty if none.' },
-    language: { type: 'string', description: 'Language of the card text, e.g. "English", "Japanese".' },
-    finish: { type: 'string', enum: ['normal', 'holofoil', 'reverse-holofoil', 'unknown'], description: 'Holo artwork = holofoil; shiny pattern on the non-art area = reverse-holofoil.' },
-    first_edition: { type: 'boolean', description: 'True only if the black "Edition 1" circle stamp is printed at the left edge, just below the artwork.' },
-    shadowless: {
-      type: 'boolean',
-      description: 'Base Set (1999) only: true if the artwork box has no drop shadow along its right edge and the HP is in thin text. False for every other set.',
-    },
-    confidence: { type: 'string', enum: ['high', 'medium', 'low'] },
-    notes: { type: 'string', description: 'Anything notable: 1st Edition stamp, promo stamp, visible damage, glare that blocked text.' },
-  },
-};
+// "Professor's Research (Professor Oak)", "Victini Prism Star" and "M Charizard-EX" as they are compared.
+const nameKey = (name) =>
+  fold(String(name).replace(/\([^)]*\)/g, ' ').replace(/prism star|◇/gi, ' prism '))
+    .replace(/^m (?=.* ex$)/, 'mega ')
+    .replace(/\blv ?x\b/, 'lvx')
+    .replace(/\bdelta species\b/, 'delta');
 
-const PROMPT = `You are identifying a Pokémon Trading Card Game card from a photo so it can be priced.
-Read the card's printed details carefully. The collector number is usually in the bottom-left or bottom-right corner (e.g. "025/165"); the set symbol is near it.
-Only report text you can actually read. Leave a field empty rather than guessing, except set_name where a reasoned best guess helps.`;
-
-/** Ask the configured vision model to read the card's printed details from the image. */
-export function readCard(imageBase64, mediaType) {
-  return identifyProvider() === 'xai' ? readCardWithGrok(imageBase64, mediaType) : readCardWithClaude(imageBase64, mediaType);
+/** 'same'; 'close' for a misread or a missing or extra word ("Charizard" for "Dark Charizard"); or null. */
+export function nameMatch(read, real) {
+  const a = nameKey(read);
+  const b = nameKey(real);
+  if (!a || !b) return null;
+  if (a === b) return 'same';
+  const [x, y] = [a.split(' '), b.split(' ')].sort((p, q) => p.length - q.length);
+  if (x.join('').length >= 3 && x.every((w) => y.includes(w))) return 'close';
+  const allowed = Math.floor(Math.max(a.length, b.length) / 4);
+  return allowed && distance(a, b, allowed) <= allowed ? 'close' : null;
 }
 
-async function readCardWithGrok(imageBase64, mediaType) {
-  const request = {
-    model: XAI_MODEL,
-    messages: [
-      {
-        role: 'user',
-        content: [
-          { type: 'image_url', image_url: { url: `data:${mediaType};base64,${imageBase64}`, detail: 'high' } },
-          { type: 'text', text: PROMPT },
-        ],
-      },
-    ],
-    response_format: {
-      type: 'json_schema',
-      json_schema: { name: 'card_reading', schema: READING_SCHEMA, strict: true },
-    },
-  };
-  let res;
-  try {
-    res = await fetch('https://api.x.ai/v1/chat/completions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.XAI_API_KEY}` },
-      body: JSON.stringify(request),
-      signal: AbortSignal.timeout(45_000),
-    });
-  } catch (err) {
-    if (err.name === 'TimeoutError') throw new Error('Card recognition took too long. Please try again.');
-    throw new Error('Could not reach xAI for card recognition.');
-  }
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const detail = body.error?.message || body.error || body.code || `HTTP ${res.status}`;
-    console.error('xAI error', res.status, JSON.stringify(body).slice(0, 500));
-    throw new Error(res.status === 401 || res.status === 403 ? 'The server’s xAI API key was rejected.' : `Card recognition failed (${detail}).`);
-  }
-  const text = body.choices?.[0]?.message?.content;
-  if (!text) throw new Error('No reading returned for this photo.');
-  return JSON.parse(text);
+const lookAlikes = (n) => n.replace(/[oqd]/g, '0').replace(/[il]/g, '1').replace(/s/g, '5').replace(/b/g, '8').replace(/z/g, '2');
+
+/** 'same'; 'close' for an easy misread (O for 0, a lost prefix); 'near' when one digit is wrong; or null. */
+export function numberMatch(reading, card) {
+  const a = normNumber(reading.number);
+  const b = normNumber(card.number);
+  if (!a || !b) return null;
+  if (a === b) return 'same';
+  if (normNumber(lookAlikes(a)) === normNumber(lookAlikes(b))) return 'close';
+  if (/\d/.test(a) && a.replace(/\D/g, '') === b.replace(/\D/g, '')) return 'close';
+  return a.length === b.length && a.length > 1 && distance(a, b, 1) === 1 ? 'near' : null;
 }
 
-async function readCardWithClaude(imageBase64, mediaType) {
-  const response = await getAnthropic().beta.messages.create({
-    model: CLAUDE_MODEL,
-    max_tokens: 4000,
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    output_config: {
-      effort: 'low',
-      format: { type: 'json_schema', schema: READING_SCHEMA },
-    },
-    messages: [
-      {
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: mediaType, data: imageBase64 } },
-          { type: 'text', text: PROMPT },
-        ],
-      },
-    ],
-  });
-  if (response.stop_reason === 'refusal') {
-    throw new Error('The image could not be processed. Try another photo.');
-  }
-  const text = response.content.find((b) => b.type === 'text')?.text;
-  if (!text) throw new Error('No reading returned for this photo.');
-  return JSON.parse(text);
+/** Does the set printed on the card agree? 'same', 'differs' or null when nothing was read to tell. */
+function setMatch(reading, card) {
+  const total = reading.setTotal ? reading.setTotal === card.setTotal : null;
+  const code = card.codeAgrees ?? null;
+  if (total === false || code === false) return 'differs';
+  return total || code ? 'same' : null;
 }
 
-const simplify = (s) => (s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
-function scoreMatch(card, reading) {
-  let score = 0;
-  if (simplify(card.name) === simplify(reading.name)) score += 2;
-  if (reading.set_total && String(card.set.total) === String(Number(reading.set_total))) score += 3;
-  const setGuess = simplify(reading.set_name);
-  const setName = simplify(card.set.name);
-  if (setGuess && setName) {
-    if (setGuess === setName) score += 3;
-    else if (setGuess.includes(setName) || setName.includes(setGuess)) score += 1.5;
-  }
-  if (reading.finish !== 'unknown' && card.prices.variants.some((v) => v.finish === reading.finish)) score += 0.5;
-  return score;
+/** How well the reader's guess at the set name fits: 1 exact, 0.5 partly ("Scarlet & Violet 151" for "151"), 0. */
+function setNameMatch(guess, setName) {
+  const a = fold(guess);
+  const b = fold(setName);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  return ` ${a} `.includes(` ${b} `) || ` ${b} `.includes(` ${a} `) ? 0.5 : 0;
 }
 
-/** Turn Claude's reading into ranked TCGdex matches (full card objects with prices). */
-export async function matchReading(reading) {
-  if (!reading.is_pokemon_card || !reading.name) return [];
-  // Names like "Charizard ex" or "Pikachu V" may be indexed with different casing/spacing,
-  // so fall back to the base Pokémon name when the full name finds nothing.
-  const base = reading.name.split(/\s+/)[0];
-  let candidates = [];
-  if (reading.number) {
-    candidates = await searchCards({ name: reading.name, number: reading.number, limit: 12 });
-    if (!candidates.length) candidates = await searchCards({ name: base, number: reading.number, limit: 12 });
+const POINTS = { name: { same: 4, close: 2 }, number: { same: 4, close: 2, near: 1 }, set: { same: 3, differs: -2 } };
+
+function weigh(reading, candidates, preferred) {
+  const rows = candidates
+    .filter((card) => card.lang === reading.lang)
+    .map((card) => ({
+      card,
+      // The catalogue search also knows Japanese cards' names in Japanese.
+      name: card.agreed?.includes('name') ? 'same' : nameMatch(reading.name, card.name),
+      number: numberMatch(reading, card),
+      set: setMatch(reading, card),
+    }));
+  // Gallery and vault cards count their own subset ("TG05/TG30"), which some catalogues file under the main set's total.
+  if (/^(TG|GG|SV|RC)\d/.test(reading.number) && !rows.some((r) => r.name && r.number === 'same' && r.set === 'same')) {
+    for (const r of rows) if (r.card.codeAgrees !== false) r.set = null;
   }
-  if (!candidates.length) {
-    candidates = await searchCards({ name: reading.name, limit: 100 });
-    // Without a number, use the set guess to pull matching sets to the front.
-    if (reading.set_name || reading.set_total) {
-      const sets = await getSets();
-      const guess = simplify(reading.set_name);
-      const likely = new Set(
-        sets
-          .filter((s) => (guess && simplify(s.name) === guess) || (reading.set_total && String(s.cardCount?.official) === String(Number(reading.set_total))))
-          .map((s) => s.id),
-      );
-      candidates.sort((a, b) => likely.has(setIdOf(b.id)) - likely.has(setIdOf(a.id)));
-    }
+  for (const r of rows) {
+    r.preferred = preferred.includes(r.card.id);
+    r.setName = setNameMatch(reading.setName, r.card.setName);
+    r.score = (POINTS.name[r.name] || 0) + (POINTS.number[r.number] || 0) + (POINTS.set[r.set] || 0) + r.setName + (r.preferred ? 2 : 0);
   }
-  const full = (await Promise.all(candidates.slice(0, 8).map((c) => getCard(c.id)))).filter(Boolean);
-  return full
-    .map((card) => ({ card, score: scoreMatch(card, reading) }))
-    .sort((a, b) => b.score - a.score)
-    .map(({ card, score }) => ({ ...card, matchScore: score, suggestedVariant: suggestVariant(card.prices.variants, reading) }));
+  return rows.sort((a, b) => b.score - a.score);
+}
+
+// A name in kana can't be compared with the catalogue's English ones.
+const nameUnreadable = (reading) => !fold(reading.name) || isJapanese(reading.name);
+
+/** Is there a real reason to think this could be the card in the photo? */
+function plausible(reading, r) {
+  if (r.preferred) return r.name || nameUnreadable(reading);
+  if (r.name && r.number) return r.name === 'same' || r.number === 'same' || r.set === 'same';
+  if (r.name === 'same' && r.set === 'same') return true;
+  return r.number === 'same' && r.set === 'same' && (nameUnreadable(reading) || r.card.codeAgrees === true);
+}
+
+// Without a number, a name alone can mean dozens of cards: only offer a short list.
+function shortList(rows) {
+  const named = rows.filter((r) => r.name === 'same' && r.set !== 'differs');
+  for (const test of [(r) => r.set === 'same', (r) => r.preferred, (r) => r.setName, () => true]) {
+    const some = named.filter(test);
+    if (some.length) return some.length <= MAX_MATCHES ? some : [];
+  }
+  return [];
+}
+
+/**
+ * Which card is in the photo? `candidates` come from candidatesFor(); `preferred` are the ids on-device recognition suggested.
+ *   sure   the first of `ranked` is the card
+ *   check  one of `ranked` probably is; ask. reason: 'several' look the same in print, 'number' wasn't
+ *          read, or the match is only 'partial'
+ *   none   reason: 'not-a-card', 'unreadable', 'language', 'number' or 'no-match'
+ */
+export function decide(reading, candidates, { preferred = [] } = {}) {
+  const none = (reason) => ({ status: 'none', reason, ranked: [] });
+  if (!reading.isCard) return none('not-a-card');
+  if (!LANGS.includes(reading.lang)) return none('language');
+
+  const rows = weigh(reading, candidates, preferred);
+  if (!reading.number) {
+    const list = reading.name ? shortList(rows) : rows.filter((r) => r.preferred);
+    const reason = reading.name ? 'number' : 'unreadable';
+    return list.length ? { status: 'check', reason, ranked: list.map(ranked) } : none(reason);
+  }
+
+  const likely = rows.filter((r) => plausible(reading, r));
+  if (!likely.length) return none('no-match');
+  const [best] = likely;
+  const result = (status, reason) => ({ status, reason, ranked: likely.filter((r) => best.score - r.score < 4).slice(0, MAX_MATCHES).map(ranked) });
+
+  // With nothing to confirm a plain number, a misreading of it ("020" for "SWSH020", 214 for 215) can be another real card.
+  const sameNumber = (r) => r.number === 'same' || (r.number && !best.set && /^\d+$/.test(reading.number));
+  if (rows.some((r) => r !== best && r.name && r.set !== 'differs' && sameNumber(r))) return result('check', 'several');
+  const agrees = best.name === 'same' && best.number === 'same' && best.set !== 'differs';
+  // A slab or a stamp changes what a card is worth, and only its owner can say which.
+  return agrees && reading.legible && !reading.graded && !reading.stamped ? result('sure', null) : result('check', 'partial');
+}
+
+const ranked = ({ card, score }) => ({ ...card, score });
+
+/**
+ * Key of the printing to suggest. A 1st Edition stamp is there to be read, but foil is easy to get
+ * wrong in a photo, so it has no say when it would move the price.
+ */
+export function suggestedPrinting(variants, { finish, firstEdition, shadowless }) {
+  const ordinary = variants.filter((v) => v.firstEdition !== true && !v.shadowless && !v.stamped);
+  return suggestVariant(variants, { finish: needsChoice(ordinary) ? 'unknown' : finish, first_edition: firstEdition, shadowless });
+}
+
+async function candidates(services, reading, preferred) {
+  if (!reading.isCard || !LANGS.includes(reading.lang)) return [];
+  // All the cards of a name, not just the likeliest: look-alikes are what stop a wrong "sure".
+  const [found, index] = await Promise.all([candidatesFor(services, reading, { limit: 400 }), loadIndex(services, reading.lang)]);
+  const all = withReprints(reading, found);
+  const missing = preferred.filter((id) => !all.some((c) => c.id === id)).map((id) => briefOf(index, id));
+  return [...all, ...missing.filter(Boolean)];
+}
+
+/** What a reading means: { status, reason, matches: [Card] }, best match first. Throws if the catalogue can't be reached. */
+export async function matchReading(services, reading, preferred = []) {
+  const { status, reason, ranked: list } = decide(reading, await candidates(services, reading, preferred), { preferred });
+  if (!list.length) return { status, reason, matches: [] };
+  const cards = await getCards(services, list.map((c) => c.id), { quick: true });
+  const matches = cards.map((card) => ({
+    ...card,
+    matchScore: list.find((c) => c.id === card.id).score,
+    suggestedVariant: suggestedPrinting(card.prices.variants, reading),
+  }));
+  if (!matches.length) throw new Error(`no details for ${list[0].id}`);
+  // If the best match has no details, the next one mustn't pass for it.
+  return matches[0].id === list[0].id ? { status, reason, matches } : { status: 'check', reason: 'partial', matches };
 }

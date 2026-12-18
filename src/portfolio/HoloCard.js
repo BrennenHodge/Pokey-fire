@@ -1,10 +1,12 @@
 // Card artwork for the Android and iOS apps. The browser version (HoloCard.web.js) adds
 // a foil tilt and shine; here the card is a clean rounded picture with a shadow.
-import React, { useState } from 'react';
+import React from 'react';
 import { Image, Text, View } from 'react-native';
+import { usePicture } from '../ui';
 
-export default function HoloCard({ uri, preview, width, name, caption, interactive = false, style }) {
-  const [failed, setFailed] = useState(false);
+export default function HoloCard({ uri: wanted, preview, width, name, caption, interactive = false, style }) {
+  // The full-size picture, then the small one, then the card's name.
+  const { uri, onError } = usePicture(wanted, preview);
   const height = Math.round(width * (88 / 63));
   const radius = Math.max(4, Math.round(width * 0.045));
   const frame = {
@@ -21,10 +23,10 @@ export default function HoloCard({ uri, preview, width, name, caption, interacti
     : { borderRadius: radius };
   return (
     <View style={[shadow, style]}>
-      {uri && !failed ? (
-        <Image source={{ uri }} style={frame} resizeMode="cover" accessibilityLabel={name} onError={() => setFailed(true)} />
+      {uri ? (
+        <Image source={{ uri }} style={frame} resizeMode="cover" accessibilityLabel={name} onError={onError} />
       ) : (
-        <View style={[frame, { alignItems: 'center', justifyContent: 'center', padding: width * 0.08, backgroundColor: '#2a1c15' }]}>
+        <View style={[frame, { alignItems: 'center', justifyContent: 'center', padding: width * 0.08, backgroundColor: '#2c3039' }]}>
           <Text style={{ color: '#f5f5f5', fontWeight: '800', fontSize: 12, textAlign: 'center' }} numberOfLines={3}>
             {name}
           </Text>

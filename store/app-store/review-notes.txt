@@ -1,0 +1,11 @@
+Signing in is optional, and every feature works without it except seeing the same cards on another device. To sign in, enter any email address and type the code we send to it. To delete the account: Account, Delete account. All features are free, and there are no in-app purchases.
+
+To test scanning: open Scan, allow the camera, and hold any Pokémon Trading Card Game card in the frame. With no card to hand, use a photo of one from the photo library, or open Search and enter "Charizard 4/102".
+
+Scan photos are sent to our server and to an AI provider (xAI or Anthropic) to read the card's name and number. We do not store them. The camera and photo permission messages and our privacy policy say this.
+
+Your collection is stored on the device and backed up under a random code, which is linked to the account if the user makes one. An email address is collected only for an account. To delete the backup: Settings, Backup.
+
+This is an unofficial reference app for collectors. It identifies physical cards the user owns. It contains no games, card packs, gambling or cryptocurrency, and card names and pictures are used only to identify cards. Prices come from TCGplayer and Cardmarket, with the source and date shown on each price. The disclaimers are in Settings, About.
+
+Users can share a link to a read-only page with their chosen display name and card list. Anyone can report a page from that page, and we remove pages that break our terms.

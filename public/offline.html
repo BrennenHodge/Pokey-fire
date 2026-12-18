@@ -3,21 +3,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#ff5a1f" />
-    <title>Offline · Pokey Fire</title>
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f6f8" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0c0d10" />
+    <title>Offline · Poke Fire</title>
     <style>
-      :root { color-scheme: light dark; }
-      body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; padding: 24px; box-sizing: border-box; text-align: center; font-family: system-ui, sans-serif; background: Canvas; color: CanvasText; }
-      img { border-radius: 22px; }
-      h1 { font-size: 26px; margin: 20px 0 8px; text-wrap: balance; }
-      p { font-size: 16px; line-height: 1.5; margin: 0 0 24px; max-width: 32ch; text-wrap: pretty; }
-      a { background: #ff5a1f; color: #fff; font-weight: 800; font-size: 16px; padding: 14px 22px; border-radius: 12px; text-decoration: none; }
+      :root { color-scheme: light dark; --bg: #f5f6f8; --text: #14161a; --muted: #565c67; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #0c0d10; --text: #f3f4f6; --muted: #a3a9b5; } }
+      body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; padding: 24px; box-sizing: border-box; text-align: center; font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+      h1 { font-size: 28px; line-height: 34px; letter-spacing: -0.6px; margin: 20px 0 8px; text-wrap: balance; }
+      p { color: var(--muted); margin: 0 0 24px; max-width: 32ch; text-wrap: pretty; }
+      a { background: #cc450e; color: #fff; font-weight: 600; padding: 12px 20px; border-radius: 12px; text-decoration: none; }
     </style>
   </head>
   <body>
-    <img src="/icons/icon-192.png" width="96" height="96" alt="" />
+    <svg width="46" height="80" viewBox="196 148 120 208" aria-hidden="true">
+      <path fill="#ff5a1f" d="M256 150c18 36 58 62 58 122c0 46-27 82-58 82s-58-36-58-82c0-34 16-54 30-72c2 22 10 36 22 42c-6-34-6-62 6-92z" />
+      <path fill="#ffd9a0" d="M256 262c10 18 26 30 26 54c0 20-12 34-26 34s-26-14-26-34c0-16 8-26 14-34c2 10 6 16 12 18c-3-14-3-26 0-38z" />
+    </svg>
     <h1>You’re offline</h1>
-    <p>Your saved collection still works. Scanning and prices need a connection.</p>
-    <a href="/">Open my collection</a>
+    <p>This page needs a connection. Your own collection still works without one.</p>
+    <a href="/">Open Poke Fire</a>
   </body>
 </html>

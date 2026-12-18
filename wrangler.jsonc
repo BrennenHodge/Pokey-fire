@@ -1,33 +1,101 @@
 // Cloudflare deployment: one Worker serves the API (server/src/worker.js) and the
-// Expo web build (dist/). Deploy with `npm run deploy`.
+// Expo web build (dist/). Deploy with `npm run deploy`. It needs the Workers Paid plan: the free one
+// doesn't give the price update or the first request on a new instance enough CPU time.
 // The xAI key is a secret: `npx wrangler secret put XAI_API_KEY`.
 {
   "name": "pokey-fire",
   "main": "server/src/worker.js",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
+  "limits": { "cpu_ms": 30000 },
   "account_id": "d06c70a0b6279642a6243926161f574b",
+  // The workers.dev address stays on: cards people saved there are in their browser under that address.
+  "routes": [{ "pattern": "pokefire.app", "custom_domain": true }],
+  "workers_dev": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // The Worker answers for files that don't exist (server/src/http.js): a page for a person, but
+    // never a page in place of a script, which would be cached as one.
+    "not_found_handling": "none",
     "run_worker_first": ["/api/*", "/p/*"]
   },
-  // Shared portfolios (/p/<id>). Wrangler creates this KV namespace on the first deploy.
+  // Sign-in emails. The domain is set up with `npx wrangler email sending enable pokefire.app`.
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["signin@pokefire.app"] }],
+  // Shared portfolios (/p/<id>) and passkey links.
   "kv_namespaces": [{ "binding": "PORTFOLIOS", "id": "0d415ae10e56409caf8e8a7f00b4fe6e" }],
-  // Each scan costs xAI credit: at most 10 scans per minute per visitor IP.
-  // Sharing a portfolio writes to storage: at most 10 per minute per visitor IP.
+  // Prices and their history, and accounts. Wrangler creates this database on the first deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "pokey-fire" }],
+  // One vault per backed-up collection, and one counter for what scanning costs.
+  "durable_objects": {
+    "bindings": [
+      { "name": "VAULT", "class_name": "VaultObject" },
+      { "name": "BUDGET", "class_name": "BudgetObject" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VaultObject", "BudgetObject"] }],
+  // The daily price update, in slices; most runs find nothing to do.
+  "triggers": { "crons": ["*/10 * * * *"] },
+  // Each AI scan costs money. Per UTC day: scans per device, per address and in all, and dollars in all.
+  "vars": {
+    "SCANS_PER_DEVICE_PER_DAY": "100",
+    "SCANS_PER_IP_PER_DAY": "200",
+    "SCANS_PER_DAY": "2000",
+    "AI_USD_PER_DAY": "5",
+    "EST_USD_PER_SCAN": "0.01",
+    // Public ID of the "Poke Fire web" sign-in client (Google Cloud project poke-fire-518021). Not a secret.
+    "GOOGLE_CLIENT_ID": "1024066591511-vr13kf1bl608k554bpftl9lo2iedr9ni.apps.googleusercontent.com"
+  },
+  // Per minute: scans (per device), shared links (per visitor), new backups and passkeys (per visitor),
+  // backup syncs (per backup and per visitor), scans (per visitor), cards and prices (per visitor), and
+  // what we ask TCGdex (in all, and per visitor), and signing in (per visitor).
   "ratelimits": [
     {
       "name": "IDENTIFY_LIMITER",
       "namespace_id": "1001",
-      "simple": { "limit": 10, "period": 60 }
+      "simple": { "limit": 30, "period": 60 }
     },
     {
       "name": "SHARE_LIMITER",
       "namespace_id": "1002",
       "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "VAULT_LIMITER",
+      "namespace_id": "1003",
+      "simple": { "limit": 10, "period": 60 }
+    },
+    {
+      "name": "SYNC_LIMITER",
+      "namespace_id": "1004",
+      "simple": { "limit": 120, "period": 60 }
+    },
+    {
+      "name": "IDENTIFY_IP_LIMITER",
+      "namespace_id": "1005",
+      "simple": { "limit": 60, "period": 60 }
+    },
+    {
+      "name": "CARDS_LIMITER",
+      "namespace_id": "1006",
+      "simple": { "limit": 300, "period": 60 }
+    },
+    {
+      "name": "LOOKUP_LIMITER",
+      "namespace_id": "1007",
+      "simple": { "limit": 300, "period": 60 }
+    },
+    {
+      "name": "VISITOR_LOOKUP_LIMITER",
+      "namespace_id": "1008",
+      "simple": { "limit": 60, "period": 60 }
+    },
+    {
+      "name": "ACCOUNT_LIMITER",
+      "namespace_id": "1009",
+      "simple": { "limit": 20, "period": 60 }
     }
   ],
-  "observability": { "enabled": true }
+  // Cloudflare's own line for each request has the full address in it, link ids and all. Ours doesn't.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

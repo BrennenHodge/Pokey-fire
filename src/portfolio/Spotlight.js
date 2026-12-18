@@ -1,54 +1,105 @@
-// One card, full size, on a dark backdrop: its artwork, what it's worth and where it
-// ranks in the portfolio.
-import React from 'react';
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+// One card at a time, as big as it fits, on a dark page. Step through the collection from the most
+// valuable card down.
+import React, { useEffect, useMemo, useState } from 'react';
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { itemValue } from '../collection';
-import { hiRes, percent } from '../portfolio';
-import { money, ORANGE } from '../theme';
-import { Button } from '../ui';
+import { useNav } from '../nav';
+import { byCopyPrice, hiRes } from '../portfolio';
+import { useItems } from '../store';
+import { palettes, space, tabular, type } from '../theme';
+import { Button, FullScreen, IconButton } from '../ui';
 import HoloCard from './HoloCard';
+import { isOwnValue, priceLabel, stateLabel } from './worth';
 
-const st = {
-  safe: { flex: 1, backgroundColor: '#0a0a0c' },
-  close: { alignSelf: 'flex-end', padding: 14 },
-  page: { alignItems: 'center', gap: 18, paddingHorizontal: 20, paddingBottom: 32, flexGrow: 1, justifyContent: 'center' },
-  name: { color: '#ffffff', fontSize: 24, fontWeight: '900', textAlign: 'center' },
-  muted: { color: 'rgba(255,255,255,0.72)', fontSize: 14, lineHeight: 20, textAlign: 'center' },
-  value: { color: ORANGE, fontSize: 36, fontWeight: '900', textAlign: 'center', fontVariant: ['tabular-nums'] },
-};
+const SWIPE = 56; // px sideways that counts as a swipe
 
-export default function Spotlight({ item, rank, count, total, onManage, onClose }) {
+// The page is dark in both themes.
+const c = palettes.dark;
+const s = StyleSheet.create({
+  page: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xl, padding: space.lg },
+  texts: { alignItems: 'center', gap: space.xs, maxWidth: 420, minHeight: 138 },
+  name: { ...type.title, fontSize: 24, lineHeight: 30, color: c.text, textAlign: 'center' },
+  muted: { ...type.small, color: c.muted, textAlign: 'center' },
+  value: { ...type.title, ...tabular, color: c.text, marginTop: space.xs },
+  steps: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 48 },
+  step: { backgroundColor: c.soft, width: 48, height: 48 },
+});
+
+/** `items` is someone else's shared collection; without it, the card is one of your own. */
+export default function Spotlight({ itemId, items: shared, onClose }) {
   const { width, height } = useWindowDimensions();
-  const cardW = Math.round(Math.max(150, Math.min(320, width - 96, (height - 330) * (63 / 88))));
-  const value = itemValue(item);
+  const { open } = useNav();
+  const own = useItems();
+  const ranked = useMemo(() => [...(shared || own)].sort(byCopyPrice), [shared, own]);
+  const [shownId, setShownId] = useState(itemId);
+  const place = ranked.findIndex((i) => i.id === shownId);
+  const item = ranked[place];
+
+  // Its last copy was removed.
+  useEffect(() => {
+    if (!item) onClose();
+  }, [item, onClose]);
+
+  const last = ranked.length - 1;
+  const go = (step) => setShownId((id) => ranked[Math.min(last, Math.max(0, ranked.findIndex((i) => i.id === id) + step))]?.id ?? id);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return undefined;
+    const onKey = (e) => {
+      if (e.key === 'ArrowRight') go(1);
+      if (e.key === 'ArrowLeft') go(-1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const [touch, setTouch] = useState(null);
+  const swipe = {
+    onTouchStart: (e) => setTouch({ x: e.nativeEvent.pageX ?? e.nativeEvent.touches[0].pageX, y: e.nativeEvent.pageY ?? e.nativeEvent.touches[0].pageY }),
+    onTouchEnd: (e) => {
+      const end = e.nativeEvent.changedTouches?.[0] ?? e.nativeEvent;
+      const dx = touch ? end.pageX - touch.x : 0;
+      if (Math.abs(dx) > SWIPE && Math.abs(dx) > Math.abs(end.pageY - touch.y)) go(dx < 0 ? 1 : -1);
+      setTouch(null);
+    },
+  };
+
+  if (!item) return null;
+  const cardWidth = Math.round(Math.max(150, Math.min(340, width - 72, (height - 400) * (63 / 88))));
+  const footer = (
+    <>
+      <View style={s.steps}>
+        <IconButton icon="chevron-back" label="Previous card" disabled={place === 0} onPress={() => go(-1)} style={s.step} />
+        <Text style={[s.muted, { minWidth: 110 }]} role="status" aria-live="polite">
+          {(place + 1).toLocaleString('en-US')} of {ranked.length.toLocaleString('en-US')}
+        </Text>
+        <IconButton icon="chevron-forward" label="Next card" disabled={place === last} onPress={() => go(1)} style={s.step} />
+      </View>
+      {shared ? null : <Button secondary label="Details" onPress={() => open('card', { itemId: item.id })} />}
+    </>
+  );
+
   return (
-    <Modal transparent animationType="fade" onRequestClose={onClose}>
-      <SafeAreaView style={st.safe}>
-        <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={st.close} hitSlop={8}>
-          <Ionicons name="close" size={28} color="#ffffff" />
-        </Pressable>
-        <ScrollView contentContainerStyle={st.page}>
-          <HoloCard uri={hiRes(item.image)} preview={item.image} width={cardW} name={item.name} caption={item.setName} interactive sweep sweepDelay={0.25} eager />
-          <View style={{ gap: 4, maxWidth: 420 }}>
-            <Text style={st.name}>{item.name}</Text>
-            <Text style={st.muted}>
-              {[item.setName && `${item.setName}${item.number ? ` #${item.number}` : ''}`, item.rarity, item.variantLabel].filter(Boolean).join(' · ')}
+    <FullScreen dark label={item.name} onClose={onClose} scroll={false} footer={ranked.length > 1 || !shared ? footer : null}>
+      <View style={s.page} {...swipe}>
+        <View key={item.id} dataSet={{ fx: 'fade' }}>
+          <HoloCard uri={hiRes(item.image)} preview={item.image} width={cardWidth} name={item.name} caption={item.setName} interactive sweep sweepDelay={0.25} eager />
+        </View>
+        <View style={s.texts}>
+          <Text style={s.name} numberOfLines={2}>
+            {item.name}
+          </Text>
+          <Text style={s.muted} numberOfLines={2}>
+            {[[item.setName, item.number && `#${item.number}`].filter(Boolean).join(' '), item.variantLabel, stateLabel(item)].filter(Boolean).join(' · ')}
+          </Text>
+          <Text style={s.value}>{priceLabel(item)}</Text>
+          {isOwnValue(item) && !shared ? <Text style={s.muted}>Your value</Text> : null}
+          {item.quantity > 1 && item.price != null ? (
+            <Text style={s.muted}>
+              {item.quantity} copies, {priceLabel(item, itemValue(item))} together
             </Text>
-          </View>
-          <View style={{ gap: 2 }}>
-            <Text style={st.value}>{item.price ? `${item.priceSource === 'cardmarket' ? '≈ ' : ''}${money(value)}` : 'No price yet'}</Text>
-            {item.quantity > 1 ? <Text style={st.muted}>{item.quantity} copies at {money(item.price)} each</Text> : null}
-            {rank && value > 0 ? (
-              <Text style={st.muted}>
-                Number {rank} of {count} by value · {percent(total ? value / total : 0)} of the portfolio
-              </Text>
-            ) : null}
-          </View>
-          {onManage ? <Button secondary icon="pricetag-outline" label="Price details and edit" onPress={onManage} style={{ alignSelf: 'stretch', maxWidth: 420, width: '100%' }} /> : null}
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>
+          ) : null}
+        </View>
+      </View>
+    </FullScreen>
   );
 }

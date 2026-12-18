@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Pokey Fire",
-  "short_name": "Pokey Fire",
+  "name": "Poke Fire",
+  "short_name": "Poke Fire",
   "description": "Scan Pokémon cards, see what they're worth and build a portfolio you can share.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#ffffff",
-  "theme_color": "#ff5a1f",
+  "background_color": "#f5f6f8",
+  "theme_color": "#f5f6f8",
   "categories": ["entertainment", "lifestyle", "utilities"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
@@ -17,6 +17,7 @@
   ],
   "shortcuts": [
     { "name": "Scan a card", "url": "/?tab=scan", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
-    { "name": "My portfolio", "url": "/?tab=collection", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+    { "name": "My collection", "url": "/?tab=collection", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Search cards", "url": "/?tab=search", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
   ]
 }

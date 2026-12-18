@@ -1,53 +1,142 @@
 <!DOCTYPE html>
-<html lang="%LANG_ISO_CODE%">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
-    <!-- viewport-fit=cover lets the installed app draw under the iPhone status bar; SafeAreaView pads for it. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- viewport-fit=cover draws under the notch (the app pads for it); interactive-widget keeps sheets above Android's keyboard. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>%WEB_TITLE%</title>
     <meta name="description" content="Scan Pokémon cards, see what they're worth and build a portfolio you can share." />
-    <meta name="theme-color" content="#ff5a1f" />
+    <!-- Link previews. A shared portfolio's page replaces these (server/src/api/portfolios.js). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Poke Fire" />
+    <meta property="og:title" content="Poke Fire" />
+    <meta property="og:description" content="Scan Pokémon cards, see what they're worth and build a portfolio you can share." />
+    <meta property="og:image" content="https://pokefire.app/icons/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f5f6f8" />
+    <script>
+      // The right background before anything is drawn. Colours match src/theme.js; the saved choice comes
+      // from src/ui/documentTheme.web.js, and with none it follows the system.
+      (function () {
+        var saved = null;
+        try {
+          saved = localStorage.getItem('pf-theme');
+        } catch (e) {}
+        var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+        var bg = dark ? '#0c0d10' : '#f5f6f8';
+        document.documentElement.style.backgroundColor = bg;
+        document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').content = bg;
+      })();
+    </script>
 
-    <!-- Progressive Web App -->
+    <link rel="preconnect" href="https://assets.tcgdex.net" />
+    <!-- The icon font, so icons are there when the app appears. tests/sw.test.js fails if its name goes out of date. -->
+    <link rel="preload" as="font" type="font/ttf" crossorigin href="/assets/src/ui/icons/icons.392a92c3143ea9eb9081127a09208851.ttf" />
+
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Pokey Fire" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Poke Fire" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
-    <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
-    <style id="expo-reset">
-      /* These styles make the body full-height */
+    <style>
+      /* The app fills the window and scrolls inside itself (https://necolas.github.io/react-native-web/docs/setup/). */
       html,
       body {
         height: 100%;
-        background-color: #ffffff;
       }
-      /* These styles disable body scrolling if you are using <ScrollView> */
       body {
+        margin: 0;
         overflow: hidden;
         overscroll-behavior: none;
+        -webkit-tap-highlight-color: transparent;
       }
-      /* These styles make the root element full-height */
       #root {
         display: flex;
         height: 100%;
         flex: 1;
       }
+      #splash {
+        margin: auto;
+      }
+      h1,
+      h2,
+      h3 {
+        text-wrap: balance;
+      }
+
+      /* Keyboard focus. Text fields draw their own; [tabindex="-1"] is a page or sheet being focused as it opens. */
+      :focus-visible:not(input):not(textarea) {
+        outline: 2px solid #d9531c;
+        outline-offset: 2px;
+        /* Scrolls far enough for the ring to show. */
+        scroll-margin: 8px;
+      }
+      /* At the edge of something that would cut it off. */
+      [data-inset]:focus-visible,
+      [data-inset] :focus-visible {
+        outline-offset: -2px;
+      }
+      [tabindex='-1']:focus {
+        outline: none;
+      }
+
+      /* Entrances (src/ui/Appear.web.js). */
+      @keyframes fx-rise {
+        from {
+          opacity: 0;
+          transform: translateY(16px);
+        }
+      }
+      @keyframes fx-sheet {
+        from {
+          transform: translateY(100%);
+        }
+      }
+      @keyframes fx-fade {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes fx-pulse {
+        50% {
+          opacity: 0.5;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        [data-fx='rise'] {
+          animation: fx-rise 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        [data-fx='sheet'] {
+          animation: fx-sheet 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+        [data-fx='fade'] {
+          animation: fx-fade 160ms ease-out;
+        }
+        [data-fx='pulse'] {
+          animation: fx-pulse 1.6s ease-in-out infinite;
+        }
+      }
     </style>
   </head>
 
   <body>
-    <noscript>
-      You need to enable JavaScript to run this app.
-    </noscript>
-    <!-- The root element for your Expo app. -->
-    <div id="root"></div>
+    <noscript>Poke Fire needs JavaScript to run.</noscript>
+    <div id="root">
+      <!-- Shown until the app starts. -->
+      <svg id="splash" width="46" height="80" viewBox="196 148 120 208" aria-hidden="true">
+        <path fill="#ff5a1f" d="M256 150c18 36 58 62 58 122c0 46-27 82-58 82s-58-36-58-82c0-34 16-54 30-72c2 22 10 36 22 42c-6-34-6-62 6-92z" />
+        <path fill="#ffd9a0" d="M256 262c10 18 26 30 26 54c0 20-12 34-26 34s-26-14-26-34c0-16 8-26 14-34c2 10 6 16 12 18c-3-14-3-26 0-38z" />
+      </svg>
+    </div>
     <script>
-      // Offline support. Skipped on localhost so the dev server's hot reload isn't served from cache.
+      // Offline support. Not on localhost, where it would hide the dev server's changes.
       if ('serviceWorker' in navigator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
         window.addEventListener('load', function () {
           navigator.serviceWorker.register('/sw.js').catch(function (err) {

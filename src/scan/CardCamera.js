@@ -1,105 +1,101 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { CameraView } from 'expo-camera';
-import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { decode } from 'jpeg-js';
-import { createAutoCapture, findCard, guideRect, minCardPx, padRect, sharpness, toGray, visibleRect } from './analyze';
-import Viewfinder from './Viewfinder';
+import { minCardPx, padRect, sharpness, visibleRect } from './analyze';
+import { createAutoCapture } from './autoCapture';
+import { findCard } from './findCard';
+import { cutPage, grayOf, shotOfBox } from './shots';
 
-const SMALL_W = 180;
 const FOCUS_W = 320;
-// Smaller than on the web: phone lenses can't focus closer than 10-15 cm, and phone photos
-// have pixels to spare, so let people hold the card farther back.
-const GUIDE = 0.52;
 
-// Crop and shrink a photo, then read its pixels as luma.
-async function grayOf(source, r, w, h) {
-  const ctx = ImageManipulator.manipulate(source);
-  ctx.crop({ originX: r.x, originY: r.y, width: r.w, height: r.h }).resize({ width: w, height: h });
-  const image = await ctx.renderAsync();
-  const { base64 } = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.92, base64: true });
-  image.release?.();
-  ctx.release?.();
-  const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
-  const { data, width, height } = decode(bytes, { useTArray: true });
-  return { gray: toGray(data, width, height), w: width, h: height };
+// Outlives the camera, which closes while another page is open, so a card isn't taken again on the way back.
+const decide = createAutoCapture({ steadyMs: 500, frames: 2, patience: 2500, lastResort: 5000 });
+
+/** The part of a photo inside the guide, in the photo's pixels. */
+function guideInPhoto(guide, layout, pic) {
+  const view = visibleRect(layout.width, layout.height, pic.width, pic.height);
+  const k = view.w / layout.width;
+  return { x: view.x + guide.x * k, y: view.y + guide.y * k, w: guide.w * k, h: guide.h * k };
 }
 
-/** Where the card is in a photo (photo pixels) and how sharp it is. */
-async function inspect(source, pic, layout) {
-  const view = padRect(visibleRect(layout.width, layout.height, pic.width, pic.height), 0, pic.width, pic.height);
-  const small = await grayOf(source, view, SMALL_W, Math.round((SMALL_W * view.h) / view.w));
-  const k = view.w / small.w;
-  const guide = guideRect(small.w, small.h, GUIDE);
-  const result = { found: findCard(small.gray, small.w, small.h, guide)?.box || null, frameW: small.w, minPx: minCardPx(guide.w * k), sharp: 0, box: null };
-  if (result.found) {
-    const b = result.found;
-    result.box = { x: view.x + b.x * k, y: view.y + b.y * k, w: b.w * k, h: b.h * k };
-    const inner = padRect(result.box, -0.1, pic.width, pic.height);
-    const patch = await grayOf(source, inner, FOCUS_W, Math.round((FOCUS_W * inner.h) / inner.w));
-    result.sharp = sharpness(patch.gray, patch.w, patch.h);
+/** Where the card is in a photo and how sharp it is. */
+async function inspect(source, pic, frame) {
+  const area = padRect(frame, 0.24, pic.width, pic.height);
+  const { gray, w, h, k } = await grayOf(source, area);
+  const guide = { x: (frame.x - area.x) / k, y: (frame.y - area.y) / k, w: frame.w / k, h: frame.h / k };
+  const found = findCard(gray, w, h, guide);
+  const box = found && { x: area.x + found.box.x * k, y: area.y + found.box.y * k, w: found.box.w * k, h: found.box.h * k };
+  let sharp = 0;
+  if (box) {
+    const patch = await grayOf(source, padRect(box, -0.1, pic.width, pic.height), FOCUS_W);
+    sharp = sharpness(patch.gray, patch.w, patch.h);
   }
-  return result;
+  return { t: Date.now(), gray, w, h, found, sharp, cardPx: box?.w ?? 0, minPx: minCardPx(frame.w), guide, box };
 }
 
-/** Live camera that takes the picture itself once a card is framed, still and in focus. */
-export default function CardCamera({ ref, onCapture, onError }) {
+/** The live camera (CardCamera.web.js says what its props are). It looks at a photo about once a second. */
+export default function CardCamera({ ref, guide, auto, binder, onShots, onStatus, onLive, onProblem }) {
   const camera = useRef(null);
-  const force = useRef(false);
-  const handlers = useRef({});
-  handlers.current = { onCapture, onError };
+  const wanted = useRef(false);
+  const latest = useRef({});
   const [layout, setLayout] = useState(null);
   const [ready, setReady] = useState(false);
-  const [status, setStatus] = useState('search');
+  const [torch, setTorch] = useState(false);
 
-  // The loop below owns the camera; a tap on Capture tells it to keep the next photo.
-  useImperativeHandle(ref, () => ({ capture: () => { force.current = true; } }), []);
+  useEffect(() => {
+    latest.current = { guide, auto, onShots, onStatus, onLive, onProblem };
+  });
+
+  // The loop below owns the camera; the shutter tells it to keep the next photo.
+  useImperativeHandle(ref, () => ({ capture: () => { wanted.current = true; }, torch: async (on) => setTorch(on), again: decide.again }), []);
 
   useEffect(() => {
     if (!ready || !layout) return undefined;
     let stopped = false;
     let failures = 0;
-    // Samples are about a second apart here, so far fewer are needed than on live video.
-    const auto = createAutoCapture({ stableTicks: 2, patience: 4 });
+    decide.resume(Date.now());
 
     (async () => {
       while (!stopped) {
+        const manual = wanted.current;
+        if (!latest.current.guide || (!manual && (binder || !latest.current.auto))) {
+          await new Promise((r) => setTimeout(r, 120));
+          continue;
+        }
         let pic = null;
         try {
           // pictureRef keeps the photo in memory, so sampling doesn't fill the phone's storage.
           pic = await camera.current.takePictureAsync({ pictureRef: true, shutterSound: false });
           if (stopped) return;
           const source = pic.uri ?? pic;
-          let box = null;
-          let take = false;
-          if (force.current) {
-            const view = visibleRect(layout.width, layout.height, pic.width, pic.height);
-            const g = guideRect(view.w, view.h, GUIDE);
-            box = { ...g, x: g.x + view.x, y: g.y + view.y };
-            take = true;
-          } else {
-            const r = await inspect(source, pic, layout);
-            if (stopped) return;
-            const next = auto.step({ box: r.found, move: 0, sharp: r.sharp, cardPx: r.box?.w, minPx: r.minPx, frameW: r.frameW });
-            setStatus(next.status);
-            box = r.box;
-            take = next.ready;
-          }
-          if (take) {
-            const c = padRect(box, 0.1, pic.width, pic.height);
-            const image = await ImageManipulator.manipulate(source).crop({ originX: c.x, originY: c.y, width: c.w, height: c.h }).renderAsync();
-            const { uri } = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.92 });
-            if (!stopped) {
-              stopped = true;
-              handlers.current.onCapture(uri);
+          const frame = guideInPhoto(latest.current.guide, layout, pic);
+          if (manual) {
+            wanted.current = false;
+            if (binder) {
+              const shots = await cutPage(source, pic.width, pic.height, frame);
+              if (!stopped) latest.current.onShots(shots);
+            } else {
+              const seen = await inspect(source, pic, frame);
+              const shot = await shotOfBox(source, seen.box ?? frame, pic.width, pic.height);
+              decide.taken(seen);
+              if (!stopped) latest.current.onShots([shot]);
             }
-            return;
+          } else {
+            const seen = await inspect(source, pic, frame);
+            if (stopped) return;
+            const next = decide.step(seen);
+            latest.current.onStatus(next.status);
+            if (next.capture) {
+              const shot = await shotOfBox(source, seen.box, pic.width, pic.height);
+              if (!stopped) latest.current.onShots([{ ...shot, auto: true }]);
+            }
           }
           failures = 0;
-        } catch (e) {
+        } catch {
           if (stopped) return;
+          wanted.current = false;
           if (++failures >= 4) {
-            handlers.current.onError('Could not take the picture. Try again or upload a photo.');
+            latest.current.onProblem('failed');
             return;
           }
         } finally {
@@ -112,7 +108,7 @@ export default function CardCamera({ ref, onCapture, onError }) {
     return () => {
       stopped = true;
     };
-  }, [ready, layout]);
+  }, [ready, layout, binder]);
 
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setLayout(e.nativeEvent.layout)}>
@@ -123,10 +119,13 @@ export default function CardCamera({ ref, onCapture, onError }) {
         style={{ flex: 1 }}
         facing="back"
         animateShutter={false}
-        onCameraReady={() => setReady(true)}
-        onMountError={() => handlers.current.onError('The camera could not be started. You can upload a photo instead.')}
+        enableTorch={torch}
+        onCameraReady={() => {
+          setReady(true);
+          latest.current.onLive({ torch: true });
+        }}
+        onMountError={() => latest.current.onProblem('failed')}
       />
-      <Viewfinder rect={layout && guideRect(layout.width, layout.height, GUIDE)} status={status} />
     </View>
   );
 }

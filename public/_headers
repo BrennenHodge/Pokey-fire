@@ -1,0 +1,28 @@
+# Headers Cloudflare adds to the app's files. API answers set their own (server/src/http.js).
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(), geolocation=()
+  Content-Security-Policy: base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'
+
+/_expo/static/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/node_modules/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/data/*
+  Cache-Control: public, max-age=86400, must-revalidate
+
+/scan/*
+  Cache-Control: public, max-age=86400, must-revalidate
+
+/sw.js
+  Cache-Control: no-cache
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache

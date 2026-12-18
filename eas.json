@@ -4,23 +4,23 @@
     "appVersionSource": "remote"
   },
   "build": {
-    "development": {
-      "developmentClient": true,
-      "distribution": "internal",
-      "env": { "EXPO_PUBLIC_API_URL": "https://pokey-fire.brennen-d06.workers.dev" }
+    "base": {
+      "env": { "EXPO_PUBLIC_API_URL": "https://pokefire.app" }
     },
     "preview": {
+      "extends": "base",
       "distribution": "internal",
-      "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://pokey-fire.brennen-d06.workers.dev" }
+      "android": { "buildType": "apk" }
     },
     "production": {
+      "extends": "base",
       "autoIncrement": true,
-      "android": { "buildType": "app-bundle" },
-      "env": { "EXPO_PUBLIC_API_URL": "https://pokey-fire.brennen-d06.workers.dev" }
+      "android": { "buildType": "app-bundle" }
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "android": { "track": "internal", "releaseStatus": "draft" }
+    }
   }
 }

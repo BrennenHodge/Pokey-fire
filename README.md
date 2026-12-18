@@ -1,95 +1,144 @@
-# Pokey Fire
+# Poke Fire
 
-Scan a Pokémon card with your phone, find out what it's worth, and build a portfolio you can show off and share.
-
-## How it works
-
-1. **Scan**: take a photo (or upload one). The app shrinks it and sends it to the Pokey Fire server.
-2. **Identify**: the server asks a vision model (xAI Grok by default, or Claude) to read the card's name, collector number (e.g. `199/165`), set and finish, then matches that against the [TCGdex](https://tcgdex.dev) card database to find the exact printing. Close alternatives are shown in case the first guess is wrong.
-3. **Price**: TCGdex includes TCGplayer market prices (USD, per variant: normal / holo / reverse holo / 1st edition…) and the Cardmarket trend (EUR).
-4. **Collect**: add the card in the right variant. It joins your portfolio with its official artwork; duplicates stack, and prices re-check with one tap.
-5. **Show it off**: the Portfolio tab puts one number on the whole collection, fans out your five most valuable cards, and breaks the value down by set and by price band. Every card is there as a binder page or a ranked list.
-6. **Share**: "Share portfolio" creates a link (`/p/<id>`) that anyone can open, and a picture to post. The link is a snapshot: it changes only when you update it, and you can turn it off. "Keep my collection private" in Settings blocks sharing.
-
-Manual search ("Charizard 4", "Pikachu ex 238/191") works without recognition.
+Scan a Pokémon card, see what it's worth, and keep track of your collection. It runs as an installable web app and as an iOS and Android app, from one Expo (React Native) codebase. One Cloudflare Worker serves the web app and the API.
 
 ```
-App.js                  app shell: tabs, onboarding, card detail modal
-src/
-  api.js                talks to the server
-  collection.js         collection model, on-device storage, price refresh
-  portfolio.js          portfolio stats (total, top cards, value by set and price band)
-  CardDetail.js         card view with price breakdown and collection controls
-  portfolio/            the showcase: card fan, foil card, spotlight, share sheet, share picture
-  screens/              Scan, Search, Collection (the Portfolio tab), Settings, shared portfolio page
-server/
-  src/index.js          Express API: /api/identify, /api/search, /api/cards/:id, /api/portfolios
-  src/portfolios.js     shared portfolio snapshots (files in .data/ locally, Workers KV when deployed)
-  src/identify.js       card reading (xAI Grok or Claude) + matching
-  src/tcgdex.js         TCGdex client and price normalization
+App.js, src/        the app
+  store/            the collection: on-device database, backup, import and export
+  scan/             camera and card recognition
+  value/            selling fees, grading, alerts, set progress (plain functions)
+  ui/, theme.js, nav.js   design system and navigation
+  screens/, card/, portfolio/, sets/, settings/, tools/   the screens
+shared/             code used by both the app and the server (search, sync, printings)
+server/src/         the API: app.js lists the routes, worker.js runs on Cloudflare, index.js runs locally
+public/             static files: PWA files, legal pages, data/ (card list), scan/ (recognition)
+scripts/            builds the card list, the card recognition and the icon font
+store/              App Store and Google Play listings
+tests/              vitest
 ```
 
-## Run it locally
+## Run it
 
-You need Node.js 20.12+.
-
-**1. Start the server**
-
-```bash
-cd server
-npm install
-cp .env.example .env    # then put your xAI API key in .env
-npm start               # http://localhost:8797
-```
-
-Without `XAI_API_KEY` the server still runs; search and prices work, and scanning shows a "recognition isn't set up" message. Get a key at https://console.x.ai/. (Prefer Claude? Leave `XAI_API_KEY` empty and set `ANTHROPIC_API_KEY` instead.)
-
-**2. Start the app** (in another terminal, from the repo root)
+You need Node.js 22.13 or newer.
 
 ```bash
 npm install
-npx expo start
+npm install --prefix server
+cp server/.env.example server/.env   # add an AI key to turn on scanning; everything else works without one
+
+npm start --prefix server            # the API, on http://localhost:8797
+npm run web                          # the app, in another terminal
 ```
 
-- **Phone:** install Expo Go and scan the QR code. Phone and computer must be on the same Wi-Fi; the app finds the server on port 8797 of your computer automatically.
-- **Browser:** press `w`. The web build uses the webcam or a photo upload.
-- To point the app at a hosted server, set `EXPO_PUBLIC_API_URL=https://your-server.example.com` before `npx expo start`.
+For a phone, run `npm start` and open the QR code in Expo Go, on the same Wi-Fi. The app finds the API on your computer. To use a hosted API instead, set `EXPO_PUBLIC_API_URL`.
 
-## Deploy to Cloudflare
+The local API keeps its data in `.data/`. Fill it with prices using `npm run sync:prices`.
 
-One Cloudflare Worker serves both the API (`server/src/worker.js`) and the web build (`dist/`); see `wrangler.jsonc`.
+### Accounts
+
+People can sign in with an emailed link or code, or with Google. The local API doesn't send emails: it prints them in its terminal.
+
+Google needs an OAuth client ID of the type "Web application", made at <https://console.cloud.google.com/auth/clients>. Add `https://pokefire.app/signin` and `http://localhost:8081/signin` as redirect URIs. No client secret is used.
+
+## Test
 
 ```bash
-npx wrangler login                     # once
-npx wrangler secret put XAI_API_KEY    # once; paste your xAI key
-npm run deploy                         # builds the web app and deploys
+npm test
 ```
 
-The web build is an installable PWA (`public/`: `manifest.json`, `sw.js`, icons rendered from `assets/icon.svg`, and an `index.html` template with the iOS home-screen tags). Android/desktop Chrome offer "Install app"; on iPhone use Share → Add to Home Screen. The service worker caches the app and card images so the collection opens offline; prices and scans need a connection. Long-press the icon for "Scan a card" and "My portfolio" shortcuts.
+## Deploy
 
-Shared portfolios are stored in a Workers KV namespace (`PORTFOLIOS`), which Wrangler creates on the first deploy. The Worker also fills in the title, description and preview picture of each `/p/<id>` page so links look right when posted, and marks them `noindex`.
+```bash
+npx wrangler login                       # once
+npx wrangler secret put XAI_API_KEY      # once
+npx wrangler email sending enable pokefire.app   # once, for sign-in emails
+npm run deploy                           # builds the web app and deploys the Worker
+```
 
-Card scans are rate-limited to 10 per minute per visitor so a shared link can't run up your xAI bill. Creating share links is limited the same way. For the phone app, set `EXPO_PUBLIC_API_URL` to the Worker URL.
+It needs Cloudflare's Workers Paid plan: the free one gives a request 10 ms of CPU time, and the price update and the first search on a new instance take far more.
 
-## Notes and limits
+Bindings, rate limits and the price schedule are in `wrangler.jsonc`. Wrangler creates the database on the first deploy, and the first prices take about an hour to come in.
 
-- Prices are for **ungraded, Near Mint** copies. PSA/graded prices aren't in this data source.
-- The scanner reports 1st Edition stamps and Base Set Shadowless printings, and the server picks the matching price. Where TCGplayer has no price for a printing (e.g. Base Set 1st Edition / Shadowless), the Cardmarket (EU) price is converted to USD at the ECB rate and shown with "≈". Cardmarket doesn't separate 1st Edition from other Shadowless copies, so those estimates run low for true 1st Editions.
-- English-language cards are matched. Japanese cards may be read correctly but won't find a price match yet.
-- TCG Pocket (digital) cards are filtered out of results.
-- The collection lives on the device (AsyncStorage). Cards saved by the earlier prototype are carried over as "manual entry" items.
-- Each scan makes one vision API call (`grok-4.7` by default). Set `XAI_MODEL=grok-4.3` in `server/.env` for a cheaper model.
+Cards are saved in the browser, separately for each address, so the ones you added on `localhost` aren't on the live site. To bring them over, save **Settings > Import and export > Full copy** there, then import that file on the live site.
 
-## Before a public release
+### Undo a deploy
 
-Hosted server (with rate limiting / auth so your API key can't be abused), user accounts and cloud sync, subscription billing, privacy policy and terms, account deletion, app icons/screenshots, and store testing.
+```bash
+npx wrangler rollback
+```
 
-## Build for Google Play
+This can't go back past the deploy that first added the Durable Objects (`migrations` in `wrangler.jsonc`). If an older version is live when you add them, first deploy that version with only the two classes, their bindings and the migration added. You can then roll back to it.
 
-1. Create an Expo account at https://expo.dev/ and `npm install -g eas-cli`, then `eas login`.
-2. `eas build:configure` (replaces the placeholder EAS project ID in `app.json`).
-3. `eas build --platform android --profile production`, then upload the `.aab` in Google Play Console.
+Never put a class in `deleted_classes`: that erases everybody's backups.
 
-Set `EXPO_PUBLIC_API_URL` to your hosted server for store builds. The Android package name is `com.pokeyfire.app`.
+### Keep an eye on it
 
-Pokey Fire is not affiliated with Pokémon, Nintendo, Creatures or GAME FREAK.
+```bash
+node scripts/status.mjs
+```
+
+This shows each day's scans, how they turned out, what they cost, and the shared pages people have reported. To take a reported page down:
+
+```bash
+npx wrangler kv key put "portfolio:<link id>" '{"gone":true}' --binding PORTFOLIOS --remote
+```
+
+### Phone apps
+
+```bash
+npx eas-cli login
+npx eas-cli init                         # once; adds the project ID to app.json
+npx eas-cli build --platform all --profile production
+npx eas-cli submit --platform all
+```
+
+Store builds use the API address in `eas.json`. Listing text and the answers to both stores' privacy and age questions are in `store/`.
+
+## Settings
+
+Set these in `server/.env` locally. On Cloudflare, keys are secrets (`npx wrangler secret put NAME`) and the rest are `vars` in `wrangler.jsonc`.
+
+| Name | What it does |
+| --- | --- |
+| `XAI_API_KEY`, `XAI_MODEL` | Card reading by xAI |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | Card reading by Claude |
+| `IDENTIFY_PROVIDER` | `xai` or `anthropic`. By default, xAI if it has a key |
+| `SCANS_PER_DEVICE_PER_DAY`, `SCANS_PER_IP_PER_DAY`, `SCANS_PER_DAY` | Daily limits on AI scans: for a device, an address and everybody |
+| `GOOGLE_CLIENT_ID` | Turns on "Sign in with Google" on the web. It's public, not a secret |
+| `AI_USD_PER_DAY`, `EST_USD_PER_SCAN` | The daily spending cap (one address gets a tenth of it), and what a scan is assumed to cost until it's known |
+| `AFFILIATE_TCGPLAYER`, `AFFILIATE_EBAY` | Affiliate links, off unless set |
+| `TCGCSV_OFF` | Stops the daily download of TCGplayer prices |
+
+## Where the data comes from
+
+| Data | Source | Updated |
+| --- | --- | --- |
+| Card list and pictures | [TCGdex](https://tcgdex.dev) | Weekly, when you merge the pull request |
+| US prices, Japanese cards | TCGplayer, through [tcgcsv](https://tcgcsv.com) | Every day |
+| European prices | Cardmarket's public price files | Every day |
+| Selling fees, grading prices | By hand, in `src/value/fees.js` and `src/value/grading.js` | When they change: each entry has its source and date |
+
+Prices from different sources are never mixed into one number, and a card in one language never gets another language's price.
+
+Every Monday, `.github/workflows/card-list.yml` rebuilds the card list and opens a pull request if there are new cards. Merge it and deploy. (In the repository's settings, under Actions, allow workflows to create pull requests.) To do it by hand:
+
+```bash
+npm run build:catalogue
+```
+
+New cards can be searched and read by AI straight away. Recognising them on the device needs one more step, below.
+
+## Measuring scan accuracy
+
+`scripts/benchmark/` tests the AI reading on a folder of your own photos, with the same model and matching as the app. It costs money for each photo, and doesn't cover the on-device recognition that most scans use.
+
+```bash
+node scripts/benchmark/label.mjs photos   # say which card each photo shows
+node --env-file=server/.env scripts/benchmark/run.mjs photos --yes
+```
+
+## Card recognition
+
+The web app recognises cards on the device, using the files in `public/scan/`. They're made by the Python scripts in `scripts/recognition/`, which need PyTorch and an NVIDIA GPU. `python scripts/recognition/retrain.py --cards` adds new cards in about 20 minutes; `retrain.py` explains the rest. Pictures and checkpoints go in `~/.cache/card-recognition`, or wherever `CARD_WORK` points.
+
+Poke Fire is not affiliated with Nintendo, The Pokémon Company, Creatures or GAME FREAK.

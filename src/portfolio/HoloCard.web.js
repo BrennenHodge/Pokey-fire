@@ -1,19 +1,19 @@
 // A card that behaves like a real foil card in the browser: it tilts toward the pointer
 // and a band of light slides across it. The native apps use HoloCard.js instead.
-import React, { useRef, useState } from 'react';
+import React, { useRef } from 'react';
+import { usePicture } from '../ui';
 
 const CSS = `
-.pf-holo{position:relative;perspective:700px;touch-action:pan-y;-webkit-tap-highlight-color:transparent;user-select:none}
-.pf-holo-inner{position:relative;width:100%;height:100%;border-radius:var(--pf-r);overflow:hidden;background:#1d1d21;box-shadow:0 10px 26px rgb(0 0 0 / .45),0 0 0 1px rgb(255 255 255 / .08);transition:transform .35s ease-out}
-.pf-holo.is-flat .pf-holo-inner{box-shadow:0 2px 8px rgb(0 0 0 / .22)}
+.pf-holo{position:relative;perspective:700px;touch-action:pan-y;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;user-select:none}
+.pf-holo-inner{position:relative;width:100%;height:100%;border-radius:var(--pf-r);overflow:hidden;background:#1d2026;box-shadow:0 8px 22px rgb(0 0 0 / .3);transition:transform .35s ease-out}
 /* Browsers draw a tilted (3D) layer at low resolution on sharp screens, which blurs the card's
    small print. Tilting cards are therefore laid out at twice the size and scaled down by half. */
-.pf-holo.is-3d .pf-holo-inner{position:absolute;left:0;top:0;width:200%;height:200%;border-radius:calc(var(--pf-r) * 2);transform:translate(-25%,-25%) scale(.5);box-shadow:0 20px 52px rgb(0 0 0 / .45),0 0 0 2px rgb(255 255 255 / .08)}
+.pf-holo.is-3d .pf-holo-inner{position:absolute;left:0;top:0;width:200%;height:200%;border-radius:calc(var(--pf-r) * 2);transform:translate(-25%,-25%) scale(.5);box-shadow:0 16px 44px rgb(0 0 0 / .3)}
 .pf-holo.is-3d .pf-holo-blank{font-size:24px}
 .pf-holo-inner{background-size:cover;background-position:center}
 .pf-holo img{display:block;width:100%;height:100%;object-fit:cover}
-.pf-holo-blank{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;height:100%;padding:8%;box-sizing:border-box;text-align:center;color:#f5f5f5;font:800 12px/1.25 system-ui,sans-serif;background:linear-gradient(160deg,#3a2217,#17171a)}
-.pf-holo-blank small{font-weight:600;font-size:.9em;color:#b9b9b9}
+.pf-holo-blank{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;height:100%;padding:8%;box-sizing:border-box;text-align:center;color:#f5f5f5;font:800 12px/1.25 system-ui,sans-serif;background:linear-gradient(160deg,#3a3f49,#1d2026)}
+.pf-holo-blank small{font-weight:600;font-size:.9em;color:#c6cad2}
 .pf-holo-shine,.pf-holo-glare{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity .3s ease-out}
 .pf-holo-shine{mix-blend-mode:color-dodge;background-image:linear-gradient(115deg,transparent 22%,rgb(255 70 130 / .38) 36%,rgb(255 220 90 / .32) 44%,rgb(80 255 200 / .32) 52%,rgb(90 140 255 / .38) 60%,transparent 76%);background-size:260% 260%;background-position:var(--pf-x,50%) var(--pf-y,50%)}
 .pf-holo-glare{mix-blend-mode:soft-light;background-image:radial-gradient(circle at var(--pf-x,50%) var(--pf-y,50%),rgb(255 255 255 / .55),transparent 58%)}
@@ -40,10 +40,11 @@ function ensureStyles() {
  * picture straight away, for cards at the top of the page. `preview` is a small version
  * of the picture to show while the full-size one loads.
  */
-export default function HoloCard({ uri, preview, width, name, caption, interactive = false, sweep = false, sweepDelay = 0.6, eager = false, style }) {
+export default function HoloCard({ uri: wanted, preview, width, name, caption, interactive = false, sweep = false, sweepDelay = 0.6, eager = false, style }) {
   ensureStyles();
   const ref = useRef(null);
-  const [failed, setFailed] = useState(false);
+  // The full-size picture, then the small one, then the card's name.
+  const { uri, onError } = usePicture(wanted, preview);
   const height = Math.round(width * (88 / 63));
 
   const track = (e) => {
@@ -64,13 +65,13 @@ export default function HoloCard({ uri, preview, width, name, caption, interacti
   return (
     <div
       ref={ref}
-      className={`pf-holo${interactive ? ' is-3d' : ' is-flat'}${sweep ? ' is-sweep' : ''}`}
+      className={`pf-holo${interactive ? ' is-3d' : ''}${sweep ? ' is-sweep' : ''}`}
       style={{ width, height, '--pf-r': `${Math.max(4, Math.round(width * 0.045))}px`, '--pf-delay': `${sweepDelay}s`, ...style }}
       {...handlers}
     >
-      <div className="pf-holo-inner" style={preview && preview !== uri && !failed ? { backgroundImage: `url("${preview}")` } : undefined}>
-        {uri && !failed ? (
-          <img src={uri} alt={name || ''} width={width} height={height} loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} onError={() => setFailed(true)} />
+      <div className="pf-holo-inner" style={preview && preview !== uri && uri ? { backgroundImage: `url("${preview}")` } : undefined}>
+        {uri ? (
+          <img src={uri} alt={name || ''} width={width} height={height} loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} onError={onError} />
         ) : (
           <div className="pf-holo-blank">
             <span>{name}</span>
