@@ -38,6 +38,7 @@ const s = StyleSheet.create({
   link: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   linkText: { ...type.small, fontWeight: '600', color: c.muted },
   buttons: { width: '100%', maxWidth: 360, gap: space.sm, marginTop: space.lg },
+  note: { ...type.small, color: c.muted, textAlign: 'center', textWrap: 'balance', marginTop: space.xs },
 });
 
 const Drawing = () => (
@@ -82,6 +83,9 @@ export default function CameraMessage({ kind, onStart, onPhotos, onRestore }) {
               <Pressable role="button" onPress={onRestore} style={s.link}>
                 <Text style={s.linkText}>Restore my cards</Text>
               </Pressable>
+            ) : null}
+            {primer || kind === 'unsupported' ? (
+              <Text style={s.note}>If your phone can’t tell which card it is, the photo goes to our server and an AI service to read it. We don’t keep it.</Text>
             ) : null}
           </View>
         </ScrollView>
