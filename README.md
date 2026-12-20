@@ -116,7 +116,7 @@ Set these in `server/.env` locally. On Cloudflare, keys are secrets (`npx wrangl
 | `GOOGLE_CLIENT_ID` | Turns on "Sign in with Google" on the web. It's public, not a secret |
 | `AI_USD_PER_DAY`, `EST_USD_PER_SCAN` | The daily spending cap (one address gets a tenth of it), and what a scan is assumed to cost until it's known |
 | `AFFILIATE_TCGPLAYER`, `AFFILIATE_EBAY` | Affiliate links, off unless set |
-| `REVENUECAT_IOS_KEY`, `REVENUECAT_ANDROID_KEY`, `REVENUECAT_WEB_KEY` | RevenueCat's public keys. Poke Fire Pro is on sale wherever its key is set; with none, every feature is unlocked. What Pro includes is in `src/pro.js` |
+| `REVENUECAT_IOS_KEY`, `REVENUECAT_ANDROID_KEY`, `REVENUECAT_WEB_KEY` | RevenueCat's public keys. Poke Fire Pro is on sale wherever its key is set; with none, every feature is unlocked. What Pro includes is in `src/pro.js`. The RevenueCat project is "Poke Fire": entitlement `pro`, offering `default` with monthly and annual packages; on Google Play a subscription `pro` with base plans `monthly` and `yearly` |
 | `TCGCSV_OFF` | Stops the daily download of TCGplayer prices |
 
 ## Where the data comes from

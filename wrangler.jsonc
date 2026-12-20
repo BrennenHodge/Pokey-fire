@@ -46,7 +46,11 @@
     // Poke Fire Pro. RevenueCat's public SDK keys (not secrets), one for each place the app runs. Pro is on
     // sale wherever its key is set; with none, every feature is unlocked. Take a key out to switch Pro off there.
     // "REVENUECAT_IOS_KEY": "appl_...",
-    // "REVENUECAT_ANDROID_KEY": "goog_...",
+    // RevenueCat project "Poke Fire": entitlement "pro", offering "default" with $rc_monthly and $rc_annual. On Google
+    // Play those are subscription "pro" with base plans "monthly" and "yearly" (RevenueCat: pro:monthly, pro:yearly).
+    // The Play subscription is active (7-day free trial on both plans) and RevenueCat checks purchases with the
+    // service account revenuecat@poke-fire-518021.iam.gserviceaccount.com.
+    "REVENUECAT_ANDROID_KEY": "goog_CcPCJJJwqcqLLFTUdCphqEZtkfH",
     // "REVENUECAT_WEB_KEY": "rcb_...",
     // Public ID of the "Poke Fire web" sign-in client (Google Cloud project poke-fire-518021). Not a secret.
     "GOOGLE_CLIENT_ID": "1024066591511-vr13kf1bl608k554bpftl9lo2iedr9ni.apps.googleusercontent.com"
