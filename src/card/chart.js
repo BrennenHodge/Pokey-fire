@@ -35,6 +35,13 @@ export function pointsIn(points, days) {
   return out;
 }
 
+/** The points from the last `days` days, as they were stored. */
+export function recent(points, days) {
+  if (!points.length) return [];
+  const start = time(points.at(-1)[0]) - days * DAY;
+  return points.filter(([date]) => time(date) >= start);
+}
+
 const STEPS = [1, 2, 2.5, 5, 10];
 
 /** Two to four round prices covering the points. */

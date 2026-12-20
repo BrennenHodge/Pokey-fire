@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import { alerts } from '../store';
+import { useBilling } from '../billing';
+import { alertsLeft } from '../pro';
+import { alerts, useAlerts } from '../store';
 import { money, space, type, useTheme } from '../theme';
 import { Button, IconButton, Segmented, TextField, useStyles, useToast } from '../ui';
+import { ProLock } from '../upgrade/ProLock';
 import { alertHit } from '../value/alerts';
 import { dayText, parseMoney } from './cardPage';
 
@@ -28,6 +31,7 @@ export default function AlertPanel({ cardId, card, variant, list, labels }) {
   const [direction, setDirection] = useState('above');
   const [text, setText] = useState('');
   const [error, setError] = useState(null);
+  const left = alertsLeft(useAlerts().length, useBilling());
 
   async function add() {
     const target = parseMoney(text);
@@ -51,7 +55,8 @@ export default function AlertPanel({ cardId, card, variant, list, labels }) {
 
   return (
     <View style={{ gap: space.md }}>
-      {variant?.key ? (
+      {variant?.key && left <= 0 ? <ProLock feature="alerts" text="You’ve set your free price alert. With Pro you can set as many as you like." /> : null}
+      {variant?.key && left > 0 ? (
         <>
           <Segmented
             label="Tell me when the price"

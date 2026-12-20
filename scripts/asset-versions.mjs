@@ -11,7 +11,7 @@ const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root));
 
 // What the worker loads by itself. version.json carries each model file's own version.
-export const SCAN_FILES = ['worker.js', 'pipeline.js', 'ort.wasm.bundle.min.mjs', 'version.json'].map((f) => `public/scan/${f}`);
+export const SCAN_FILES = ['worker.js', 'pipeline.js', 'engine.js', 'ort.wasm.bundle.min.mjs', 'version.json'].map((f) => `public/scan/${f}`);
 
 export function assetVersions() {
   const hash = createHash('sha256');

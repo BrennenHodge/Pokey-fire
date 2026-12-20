@@ -220,12 +220,13 @@ describe('config', () => {
 
   test('with everything set up', async () => {
     const services = memoryServices({
-      vars: { XAI_API_KEY: 'k', SCANS_PER_DEVICE_PER_DAY: '50', AFFILIATE_EBAY: 'https://e.test/?u={url}' },
+      vars: { XAI_API_KEY: 'k', SCANS_PER_DEVICE_PER_DAY: '50', AFFILIATE_EBAY: 'https://e.test/?u={url}', REVENUECAT_WEB_KEY: 'rcb_web' },
       assets: { '/data/versions.json': '{"en":"abc","ja":"def","built":"2026"}' },
     });
     expect(await get('/api/config', services)).toMatchObject({
       identify: true,
       affiliate: { tcgplayer: null, ebay: 'https://e.test/?u={url}' },
+      billing: { ios: null, android: null, web: 'rcb_web' },
       dataVersion: { en: 'abc', ja: 'def' },
       scansPerDay: 50,
     });

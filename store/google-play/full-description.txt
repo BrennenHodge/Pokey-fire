@@ -14,7 +14,7 @@ PRICES YOU CAN CHECK
 
 YOUR COLLECTION
 - See what your cards are worth in total
-- Set a price alert
+- Set a price alert, free
 - See how close you are to finishing a set
 - Sign in to see your cards on any device
 - Share a link to your collection, only if you want to
@@ -22,12 +22,21 @@ YOUR COLLECTION
 
 READY TO SELL?
 - Compare what you'd keep after fees and postage
-- See how much a graded card would need to sell for to make grading worth it
+
+POKE FIRE PRO (OPTIONAL)
+Scanning, saving your cards and today's prices are free, with no limit. Pro adds:
+- Full price history for every card and for your whole collection
+- As many price alerts as you like
+- A grading calculator: what a graded card would need to sell for to make grading worth it
+- Collection insights: what moved, which sets hold the value, and what you paid
+- Hands-free scanning for big piles
 
 PRIVATE BY DESIGN
 - No ads, no tracking, and no account needed
 - Your collection is saved on your device, with a backup you can turn off or delete
 
 Prices and fees are estimates, not appraisals or financial advice. Scanning needs an internet connection.
+
+Poke Fire Pro is a subscription, by the month or the year. It renews until you cancel, which you can do at any time in your store account settings. Terms: https://pokefire.app/legal/terms. Privacy: https://pokefire.app/legal/privacy.
 
 Poke Fire is an unofficial app. It is not affiliated with, endorsed by or sponsored by Nintendo, The Pokémon Company, Creatures Inc. or GAME FREAK inc. This product uses TCGplayer data but is not endorsed or certified by TCGplayer.

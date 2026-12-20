@@ -2,10 +2,11 @@ import React, { lazy, Suspense, useEffect } from 'react';
 import { Platform, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { setBillingUser, startBilling } from './src/billing';
 import { NavProvider } from './src/nav';
 import Recovery from './src/Recovery';
 import { AppShell, Overlays } from './src/Shell';
-import { initStore } from './src/store';
+import { initStore, useAccount } from './src/store';
 import { useTheme } from './src/theme';
 import { ConfirmHost, ErrorBoundary, Layer, loadIcons, Spinner, ThemeProvider, ToastHost, ToastProvider } from './src/ui';
 
@@ -39,8 +40,11 @@ function Main() {
   const { c, dark } = useTheme();
   // Looking at someone else's portfolio doesn't need a database on the visitor's device.
   useEffect(() => {
-    if (!sharedId) initStore();
+    if (!sharedId) initStore().then(startBilling);
   }, []);
+  // Pro goes with the account, so it's there wherever its owner signs in.
+  const billingId = useAccount()?.billing ?? null;
+  useEffect(() => setBillingUser(billingId), [billingId]);
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={dark ? 'light' : 'dark'} />

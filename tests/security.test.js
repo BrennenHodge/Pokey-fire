@@ -19,7 +19,7 @@ describe('content security policy', () => {
     const hash = createHash('sha256').update('var a = 1;').digest('base64');
     expect(inlineScriptHashes(PAGE)).toEqual([`'sha256-${hash}'`]);
     expect(inlineScriptHashes('<script type="application/json" id="x">{"a":1}</script>')).toEqual([]);
-    expect(contentSecurityPolicy(PAGE)).toContain(`script-src 'self' 'wasm-unsafe-eval' 'sha256-${hash}'`);
+    expect(contentSecurityPolicy(PAGE)).toContain(`script-src 'self' 'wasm-unsafe-eval' https://js.stripe.com 'sha256-${hash}'`);
   });
 
   test('covers both inline scripts of the real page', () => {

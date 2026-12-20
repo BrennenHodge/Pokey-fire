@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { canUse, isPro } from '../src/pro';
 import { CONDITIONS, priceOf } from '../src/value/condition';
 import { CHANNELS, channelById, postage, settle } from '../src/value/fees';
 import { GRADERS, tierById, worthGrading } from '../src/value/grading';
@@ -336,13 +335,5 @@ describe('trades and shows', () => {
     expect(tradeBalance([{ price: 100 }], [{ price: 98 }])).toMatchObject({ even: true, cash: 0, cashFrom: null });
     expect(tradeBalance([{ price: 100 }], [{ price: 80 }], { yourPercent: 80 }).even).toBe(true);
     expect(tradeBalance([{ price: null }], [{ price: 80 }]).text).toMatch(/1 card has no price/);
-  });
-});
-
-describe('pro', () => {
-  it('unlocks everything while billing is off', () => {
-    expect(isPro()).toBe(true);
-    expect(canUse('history')).toBe(true);
-    expect(canUse('anything')).toBe(true);
   });
 });

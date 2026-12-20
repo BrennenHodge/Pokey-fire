@@ -9,12 +9,19 @@ async function dataVersion(services) {
   return { en, ja };
 }
 
+// RevenueCat's public keys, one for each place the app runs. Pro is switched on wherever there's a key
+// (src/billing.js); with none, everything in the app is unlocked.
+function billing(vars) {
+  const keys = { ios: vars.REVENUECAT_IOS_KEY || null, android: vars.REVENUECAT_ANDROID_KEY || null, web: vars.REVENUECAT_WEB_KEY || null };
+  return Object.values(keys).some(Boolean) ? keys : null;
+}
+
 async function config({ services, url }) {
   const { vars } = services;
   const body = {
     identify: identifyProvider(vars) !== null,
     affiliate: { tcgplayer: vars.AFFILIATE_TCGPLAYER || null, ebay: vars.AFFILIATE_EBAY || null },
-    billing: null,
+    billing: billing(vars),
     google: googleClient(vars, url.hostname), // the client id to sign in with, if that's set up
     dataVersion: await dataVersion(services),
     scansPerDay: budgetLimits(vars).device,

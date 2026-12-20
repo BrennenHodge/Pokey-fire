@@ -4,7 +4,7 @@ import { randomId } from './random';
 
 const ACCOUNT = ['meta', 'account'];
 // About this device rather than about whoever is signed in. Older versions' cards must stay "migrated", or they'd come back.
-const STAYS = ['theme', 'scan', 'seenIntro', 'migrated', 'scanDownload', 'scanReady', 'askedToKeep', 'lastRefresh'];
+const STAYS = ['theme', 'scan', 'seenIntro', 'migrated', 'scanDownload', 'scanReady', 'askedToKeep', 'lastRefresh', 'billing', 'autoScans'];
 
 export function createAccount({ engine, api, backup, settings, now }) {
   const current = () => engine.map('meta').get('account')?.value ?? null;

@@ -1,10 +1,13 @@
 // The price of one printing over time. Drag across it, or use the arrow keys, to read any day.
 import React, { useMemo, useState } from 'react';
 import { PanResponder, Platform, Pressable, Text, View } from 'react-native';
+import { useCan } from '../billing';
+import { useNav } from '../nav';
+import { FREE } from '../pro';
 import { money, ORANGE, space, tabular, type, useTheme } from '../theme';
 import { Segmented, Skeleton, useStyles } from '../ui';
 import { changeText, dayText } from './cardPage';
-import { layOut, nearest, pointsIn, RANGES, rangesFor } from './chart';
+import { layOut, nearest, pointsIn, RANGES, rangesFor, recent } from './chart';
 import { ChartLine } from './ChartLine';
 
 const HEIGHT = 168;
@@ -32,13 +35,16 @@ const tickText = (price, top) => (top >= 10000 ? `$${(price / 1000).toLocaleStri
 export default function PriceChart({ points }) {
   const s = useStyles(styles);
   const { c } = useTheme();
+  const { open } = useNav();
+  const full = useCan('history'); // without Pro, the past month
   const [wanted, setWanted] = useState('3M');
   const [width, setWidth] = useState(0);
   const [at, setAt] = useState(null); // the dot under the finger, or null
   const [listed, setListed] = useState(false);
 
   const ranges = rangesFor(points);
-  const range = ranges.find((r) => r.key === wanted) || ranges.at(-1) || RANGES[0];
+  const allowed = full ? ranges : ranges.filter((r) => r.days <= FREE.historyDays);
+  const range = allowed.find((r) => r.key === wanted) || allowed.at(-1) || RANGES[0];
   const shown = useMemo(() => pointsIn(points, range.days), [points, range.days]);
   const plotWidth = Math.max(0, width - AXIS);
   const plot = useMemo(() => layOut(shown, { width: plotWidth || 1, height: HEIGHT }), [shown, plotWidth]);
@@ -89,9 +95,13 @@ export default function PriceChart({ points }) {
       {ranges.length > 1 ? (
         <Segmented
           label="How far back"
-          options={ranges}
+          options={full ? ranges : ranges.map((r) => (allowed.includes(r) ? r : { ...r, icon: 'lock-closed-outline' }))}
           value={range.key}
           onChange={(key) => {
+            if (!allowed.some((r) => r.key === key)) {
+              open('pro', { feature: 'history' });
+              return;
+            }
             setAt(null);
             setWanted(key);
           }}
@@ -139,7 +149,7 @@ export default function PriceChart({ points }) {
       </Pressable>
       {listed ? (
         <View role="list">
-          {points.slice(-60).reverse().map(([date, price]) => (
+          {(full ? points : recent(points, FREE.historyDays)).slice(-60).reverse().map(([date, price]) => (
             <View key={date} role="listitem" style={s.row}>
               <Text style={s.small}>{dayText(date)}</Text>
               <Text style={[s.small, { color: c.text }]}>{money(price)}</Text>

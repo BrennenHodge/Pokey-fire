@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { space, type, useTheme } from '../theme';
 import { Panel, Segmented, Sheet, ToggleRow } from '../ui';
 import { recognizer } from './recognizer';
@@ -53,7 +53,7 @@ export default function OptionsSheet({ onClose }) {
         <ToggleRow title="Take pictures automatically" sub={options.mode === 'binder' ? 'One by one only' : null} value={options.autoCapture} onChange={(autoCapture) => change({ autoCapture })} />
         <ToggleRow title="Sounds" sub="A click for each photo, a cha-ching for each card found" value={options.sound} onChange={(sound) => change({ sound })} />
         <ToggleRow title="Add to my collection" sub={options.autoAdd ? null : 'Off: just shows prices'} value={options.autoAdd} onChange={(autoAdd) => change({ autoAdd })} />
-        {recognizer.supported ? <ToggleRow title="Faster scanning" sub="Downloads about 12 MB, once" value={download.on} onChange={download.set} /> : null}
+        {recognizer.supported ? <ToggleRow title="Faster scanning" sub={`Downloads about ${Platform.OS === 'web' ? 12 : 9} MB, once`} value={download.on} onChange={download.set} /> : null}
       </Panel>
     </Sheet>
   );

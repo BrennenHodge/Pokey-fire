@@ -1,9 +1,13 @@
 // What a collection is made of: what moved, which sets hold the value, what it cost.
 import React, { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useCan } from '../billing';
+import { useNav } from '../nav';
 import { percent, plural, portfolioStats } from '../portfolio';
+import { FREE } from '../pro';
 import { money, ORANGE, shortDate, space, tabular, type, useTheme } from '../theme';
 import { CardImage, Segmented, Sheet, useStyles } from '../ui';
+import { ProLock } from '../upgrade/ProLock';
 import { movers } from '../value/insights';
 import { RANGES, within } from './chart';
 import { gains } from './gains';
@@ -41,8 +45,12 @@ function Section({ title, children }) {
 
 function History({ history }) {
   const s = useStyles(styles);
+  const { open } = useNav();
+  const full = useCan('history'); // without Pro, the past month
   const [range, setRange] = useState('30');
   const [width, setWidth] = useState(0);
+  const locked = (r) => !full && r.days > FREE.historyDays;
+  const choose = (key) => (locked(RANGES.find((r) => r.key === key)) ? open('pro', { feature: 'history' }) : setRange(key));
   const [day, setDay] = useState(null);
   const points = useMemo(() => within(history, RANGES.find((r) => r.key === range).days), [history, range]);
   const [first, last] = [points[0], points.at(-1)];
@@ -70,7 +78,7 @@ function History({ history }) {
           <Text style={s.muted}>The chart needs two different days. Open the app again tomorrow.</Text>
         )}
       </View>
-      {history.length > 1 ? <Segmented label="Period" options={RANGES} value={range} onChange={setRange} /> : null}
+      {history.length > 1 ? <Segmented label="Period" options={RANGES.map((r) => (locked(r) ? { ...r, icon: 'lock-closed-outline' } : r))} value={range} onChange={choose} /> : null}
     </Section>
   );
 }
@@ -120,6 +128,7 @@ function Bars({ rows, total }) {
 
 export default function InsightsSheet({ items, history, onOpen, onClose }) {
   const s = useStyles(styles);
+  const analysis = useCan('analysis');
   const stats = useMemo(() => portfolioStats(items), [items]);
   const { gainers, losers } = useMemo(() => movers(items), [items]);
   const gain = useMemo(() => gains(items), [items]);
@@ -130,7 +139,8 @@ export default function InsightsSheet({ items, history, onOpen, onClose }) {
     <Sheet title="Insights" onClose={onClose}>
       <View style={{ gap: space.xxl }}>
         <History history={history} />
-        {gainers.length ? (
+        {analysis ? null : <ProLock feature="analysis" text="With Pro: which cards are going up and down, which sets hold the value, and what you paid against what it’s worth now." />}
+        {analysis && gainers.length ? (
           <Section title="Going up">
             <View>
               {gainers.map((m) => (
@@ -139,7 +149,7 @@ export default function InsightsSheet({ items, history, onOpen, onClose }) {
             </View>
           </Section>
         ) : null}
-        {losers.length ? (
+        {analysis && losers.length ? (
           <Section title="Going down">
             <View>
               {losers.map((m) => (
@@ -148,12 +158,12 @@ export default function InsightsSheet({ items, history, onOpen, onClose }) {
             </View>
           </Section>
         ) : null}
-        {stats.total > 0 ? (
+        {analysis && stats.total > 0 ? (
           <Section title="Value by set">
             <Bars rows={stats.setRows} total={stats.total} />
           </Section>
         ) : null}
-        {stats.total > 0 ? (
+        {analysis && stats.total > 0 ? (
           <Section title="Value by card price">
             <Bars rows={stats.tierRows} total={stats.total} />
             {items.length > 5 && few > 1 ? (
@@ -163,14 +173,14 @@ export default function InsightsSheet({ items, history, onOpen, onClose }) {
             ) : null}
           </Section>
         ) : null}
-        {gain ? (
+        {analysis && gain ? (
           <Section title="What you paid">
             <Text style={s.muted}>
               {plural(gain.cards, 'card')} cost you {money(gain.paid)} and {gain.cards === 1 ? 'is' : 'are'} worth {money(gain.value)} now: {signedMoney(gain.value - gain.paid)}.
             </Text>
           </Section>
         ) : null}
-        {!gainers.length && !losers.length ? <Text style={s.muted}>No card has moved by more than 50 cents since the last price update.</Text> : null}
+        {analysis && !gainers.length && !losers.length ? <Text style={s.muted}>No card has moved by more than 50 cents since the last price update.</Text> : null}
       </View>
     </Sheet>
   );

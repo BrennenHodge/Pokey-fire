@@ -18,6 +18,9 @@ export const PAGE_HEADERS = {
 
 // Where the app's pictures come from (also server/src/portfolios.js).
 const IMAGES = 'https://assets.tcgdex.net https://tcgplayer-cdn.tcgplayer.com';
+// Buying Pro on the web (src/billing.js): RevenueCat, and Stripe's payment form.
+const BILLING = 'https://api.revenuecat.com https://e.revenue.cat https://api.stripe.com';
+const STRIPE = 'https://js.stripe.com https://hooks.stripe.com';
 
 /** The hashes of a page's inline scripts, the only scripts allowed that aren't files of the site. */
 export function inlineScriptHashes(html) {
@@ -35,15 +38,15 @@ export function inlineScriptHashes(html) {
 export function contentSecurityPolicy(html) {
   return [
     "default-src 'self'",
-    `script-src 'self' 'wasm-unsafe-eval' ${inlineScriptHashes(html).join(' ')}`.trim(),
+    `script-src 'self' 'wasm-unsafe-eval' https://js.stripe.com ${inlineScriptHashes(html).join(' ')}`.trim(),
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: blob: ${IMAGES}`,
+    `img-src 'self' data: blob: ${IMAGES} https://*.stripe.com`,
     "font-src 'self' data:",
-    `connect-src 'self' ${IMAGES}`,
+    `connect-src 'self' ${IMAGES} ${BILLING}`,
     "media-src 'self' blob:",
     "worker-src 'self' blob:",
     "manifest-src 'self'",
-    "frame-src 'none'",
+    `frame-src ${STRIPE}`,
     "base-uri 'self'",
     "object-src 'none'",
     "form-action 'self'",

@@ -252,9 +252,132 @@ describe('recognizer (web)', () => {
 });
 
 describe('recognizer (phone apps)', () => {
-  it('says it is not supported', async () => {
-    const { recognizer } = await import('../src/scan/recognizer.js');
+  // The phone's files, in memory. The site's files are public/scan.
+  const disk = new Map();
+  const downloads = [];
+  let online = true;
+  // The native module puts the runtime's functions on globalThis.OrtApi; here they're never called, onnxruntime-web runs.
+  const working = { install: () => ((globalThis.OrtApi = {}), true) };
+  const nativeModules = { Onnxruntime: working };
+
+  class FakeFile {
+    constructor(dir, name) {
+      this.name = name;
+      this.path = `${dir.path}/${name}`;
+    }
+    get exists() {
+      return disk.has(this.path);
+    }
+    get size() {
+      return disk.get(this.path)?.length ?? null;
+    }
+    create() {
+      disk.set(this.path, new Uint8Array());
+    }
+    delete() {
+      disk.delete(this.path);
+    }
+    write(text) {
+      disk.set(this.path, new TextEncoder().encode(text));
+    }
+    async text() {
+      return new TextDecoder().decode(disk.get(this.path));
+    }
+    async bytes() {
+      return disk.get(this.path).slice();
+    }
+    static async downloadFileAsync(url, file) {
+      if (!online) throw new Error('offline');
+      downloads.push(new URL(url).pathname);
+      disk.set(file.path, new Uint8Array(fs.readFileSync(ship(new URL(url).pathname.replace('/scan/', '')))));
+      return file;
+    }
+  }
+  class FakeDirectory {
+    constructor(parent, name) {
+      this.path = `${parent.path}/${name}`;
+    }
+    create() {}
+    list() {
+      return [...disk.keys()].filter((p) => p.startsWith(`${this.path}/`)).map((p) => new FakeFile(this, p.slice(this.path.length + 1)));
+    }
+  }
+
+  async function open() {
+    vi.resetModules();
+    vi.doMock('react-native', () => ({ NativeModules: nativeModules, Platform: { OS: 'ios' } }));
+    vi.doMock('expo-file-system', () => ({ File: FakeFile, Directory: FakeDirectory, Paths: { document: { path: 'doc' } } }));
+    vi.doMock('expo-constants', () => ({ default: {} }));
+    vi.doMock('onnxruntime-react-native', async () => {
+      const ort = await import('onnxruntime-web');
+      ort.env.wasm.numThreads = 1;
+      ort.env.logLevel = 'error';
+      return ort;
+    });
+    vi.stubGlobal('fetch', async (url) => {
+      if (!online) throw new Error('offline');
+      return new Response(fs.readFileSync(ship('version.json')), { headers: { 'content-type': 'application/json' } });
+    });
+    return (await import('../src/scan/recognizer.js')).recognizer;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.doUnmock('react-native');
+    delete globalThis.OrtApi;
+    nativeModules.Onnxruntime = working;
+    online = true;
+  });
+
+  it('is there only where ONNX Runtime is built into the app', async () => {
+    nativeModules.Onnxruntime = undefined;
+    const recognizer = await open();
     expect(recognizer.supported).toBe(false);
     await expect(recognizer.identify('')).rejects.toThrow();
+  });
+
+  it('gives up, rather than closing the app, when ONNX Runtime will not start', async () => {
+    nativeModules.Onnxruntime = { install: () => false };
+    const recognizer = await open();
+    await expect(recognizer.load()).rejects.toThrow(/could not start/);
+    expect(recognizer.ready).toBe(false);
+  });
+
+  it('downloads the models once, runs them, and works offline from then on', async () => {
+    disk.clear();
+    downloads.length = 0;
+    let recognizer = await open();
+    expect(recognizer.supported).toBe(true);
+    const progress = [];
+    await recognizer.load({ onProgress: (v) => progress.push(v) });
+    expect(recognizer.ready).toBe(true);
+    expect(progress.at(-1)).toBe(1);
+    // Everything but the browser's runtime, which the phone doesn't need.
+    expect(downloads.map((p) => p.split('/').pop()).sort()).toEqual(['cards.json', 'corners.onnx', 'embed.onnx', 'text.onnx', 'vectors.bin', 'wording.bin']);
+
+    // A grey JPEG, as the camera's shots are: the models run, and find no card in it.
+    const { encode } = await import('jpeg-js');
+    const [w, h] = [240, 336];
+    const jpeg = encode({ data: new Uint8Array(w * h * 4).fill(120), width: w, height: h }, 80).data;
+    const result = await recognizer.identify(`data:image/jpeg;base64,${Buffer.from(jpeg).toString('base64')}`);
+    expect(result.status).toBe('none');
+    expect(result.best).toBe(null);
+
+    // Next launch, with no connection: nothing is downloaded and it still starts.
+    recognizer.unload();
+    online = false;
+    downloads.length = 0;
+    recognizer = await open();
+    await recognizer.load();
+    expect(recognizer.ready).toBe(true);
+    expect(downloads).toEqual([]);
+  }, 60000);
+
+  it('needs a connection the first time', async () => {
+    disk.clear();
+    online = false;
+    const recognizer = await open();
+    await expect(recognizer.load()).rejects.toThrow(/connection/);
+    expect(recognizer.ready).toBe(false);
   });
 });

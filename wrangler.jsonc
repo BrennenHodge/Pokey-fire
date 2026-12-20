@@ -43,6 +43,11 @@
     "SCANS_PER_DAY": "2000",
     "AI_USD_PER_DAY": "5",
     "EST_USD_PER_SCAN": "0.01",
+    // Poke Fire Pro. RevenueCat's public SDK keys (not secrets), one for each place the app runs. Pro is on
+    // sale wherever its key is set; with none, every feature is unlocked. Take a key out to switch Pro off there.
+    // "REVENUECAT_IOS_KEY": "appl_...",
+    // "REVENUECAT_ANDROID_KEY": "goog_...",
+    // "REVENUECAT_WEB_KEY": "rcb_...",
     // Public ID of the "Poke Fire web" sign-in client (Google Cloud project poke-fire-518021). Not a secret.
     "GOOGLE_CLIENT_ID": "1024066591511-vr13kf1bl608k554bpftl9lo2iedr9ni.apps.googleusercontent.com"
   },

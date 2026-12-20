@@ -1,8 +1,10 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { useBilling } from '../billing';
 import { lazyPage } from '../lazy';
 import { useNav } from '../nav';
+import { autoScansLeft, countAutoScan, FREE } from '../pro';
 import { buzz, cheer } from '../scan/buzz';
 import { Flight } from '../scan/Celebrate';
 import { askForCamera, cameraAccess, onAccessChange } from '../scan/access';
@@ -91,6 +93,10 @@ export default function ScanScreen({ active }) {
   const { open, setTab } = useNav();
   const online = useOnline();
   const [options] = useScanOptions();
+  const billing = useBilling();
+  const [autoUsed, setAutoUsed] = useSetting('autoScans');
+  // Without Pro the camera takes so many pictures by itself each day; after that it's the button.
+  const hands = options.autoCapture && autoScansLeft(autoUsed, billing) > 0;
   const { entries, items, news, limit } = useScanSession();
   const photos = useScanQueue();
   const download = useScanDownload();
@@ -196,6 +202,13 @@ export default function ScanScreen({ active }) {
       return;
     }
     if (binder) setStatus('binder');
+    if (shots[0].auto && billing.on && !billing.pro) {
+      const used = countAutoScan(autoUsed);
+      setAutoUsed(used);
+      if (autoScansLeft(used, billing) === 0) {
+        toast(`That’s today’s ${FREE.autoScans} hands-free scans. Tap the button to keep scanning.`, { sticky: true, action: { label: 'See Pro', onPress: () => open('pro', { feature: 'autoScan' }) } });
+      }
+    }
     actedAt.current = Date.now();
     if (options.sound) shutter();
     buzz();
@@ -298,7 +311,7 @@ export default function ScanScreen({ active }) {
   const flying = flights.length > 0; // the newest card's notice waits until its photo has landed
   const newsEntry = !flying && news && tray.find((e) => e.id === news.id && (news.kind === 'choice' ? e.status === 'saved' : news.kind === 'again' ? e.status === 'saved' || e.status === 'looked' : e.status === news.kind));
   const missed = (status === 'got' || status === 'next') && (entries[0]?.status === 'none' || entries[0]?.status === 'unsaved');
-  const shown = !live ? 'starting' : binder ? (status === 'empty' ? 'empty' : 'binder') : missed ? 'missed' : gotIt ? 'got' : !options.autoCapture ? 'manual' : status;
+  const shown = !live ? 'starting' : binder ? (status === 'empty' ? 'empty' : 'binder') : missed ? 'missed' : gotIt ? 'got' : !hands ? 'manual' : status;
   const landing = size && newestPicture(side ? { left: size.width - SIDE, top: size.height - CONTROLS_HEIGHT - TRAY_HEIGHT, width: SIDE } : { left: 0, top: size.height - CONTROLS_HEIGHT - TRAY_HEIGHT, width: size.width });
   const note = {
     ask: { text: 'Faster scanning is a 12 MB download', action: ['Get it', () => download.set(true)] },
@@ -316,7 +329,7 @@ export default function ScanScreen({ active }) {
       <ThemeContext.Provider value={DARK}>
         <View style={[s.camera, problem ? inset : { right: inset.right }]}>
           {running ? (
-            <CardCamera ref={camera} guide={guide} auto={options.autoCapture && !sheet} binder={binder} onShots={onShots} onStatus={setStatus} onLive={onLive} onProblem={failed} />
+            <CardCamera ref={camera} guide={guide} auto={hands && !sheet} binder={binder} onShots={onShots} onStatus={setStatus} onLive={onLive} onProblem={failed} />
           ) : null}
           {problem ? <CameraMessage kind={problem} onStart={start} onPhotos={choosePhotos} /> : running ? <Viewfinder rect={guide} status={shown} binder={binder} taken={taken} covered={Boolean(newsEntry) && !side} found={found} /> : null}
         </View>

@@ -116,6 +116,7 @@ Set these in `server/.env` locally. On Cloudflare, keys are secrets (`npx wrangl
 | `GOOGLE_CLIENT_ID` | Turns on "Sign in with Google" on the web. It's public, not a secret |
 | `AI_USD_PER_DAY`, `EST_USD_PER_SCAN` | The daily spending cap (one address gets a tenth of it), and what a scan is assumed to cost until it's known |
 | `AFFILIATE_TCGPLAYER`, `AFFILIATE_EBAY` | Affiliate links, off unless set |
+| `REVENUECAT_IOS_KEY`, `REVENUECAT_ANDROID_KEY`, `REVENUECAT_WEB_KEY` | RevenueCat's public keys. Poke Fire Pro is on sale wherever its key is set; with none, every feature is unlocked. What Pro includes is in `src/pro.js` |
 | `TCGCSV_OFF` | Stops the daily download of TCGplayer prices |
 
 ## Where the data comes from
@@ -148,6 +149,6 @@ node --env-file=server/.env scripts/benchmark/run.mjs photos --yes
 
 ## Card recognition
 
-The web app recognises cards on the device, using the files in `public/scan/`. They're made by the Python scripts in `scripts/recognition/`, which need PyTorch and an NVIDIA GPU. `python scripts/recognition/retrain.py --cards` adds new cards in about 20 minutes; `retrain.py` explains the rest. Pictures and checkpoints go in `~/.cache/card-recognition`, or wherever `CARD_WORK` points.
+The web app and the phone apps recognise cards on the device, with the same files in `public/scan/`: the web runs them in a worker with ONNX Runtime Web, the phone apps with ONNX Runtime for React Native (`src/scan/recognizer.js`), after downloading the models and card index once (about 9 MB). A photo goes to the server only when the device isn't sure, or can't run the models (Expo Go, or an old build). Changing anything in `public/scan/` means running `node scripts/asset-versions.mjs`, so browsers and phones fetch the new files. The files are made by the Python scripts in `scripts/recognition/`, which need PyTorch and an NVIDIA GPU. `python scripts/recognition/retrain.py --cards` adds new cards in about 20 minutes; `retrain.py` explains the rest. Pictures and checkpoints go in `~/.cache/card-recognition`, or wherever `CARD_WORK` points.
 
 Poke Fire is not affiliated with Nintendo, The Pokémon Company, Creatures or GAME FREAK.

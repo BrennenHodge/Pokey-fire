@@ -3,7 +3,7 @@
 import * as accounts from '../accounts.js';
 import { readGoogleToken } from '../google.js';
 import { HttpError, readJson, slowDown } from '../http.js';
-import { randomId } from '../secrets.js';
+import { randomId, sha256 } from '../secrets.js';
 import { signInEmail } from '../signInEmail.js';
 import { destroyVault, fullToken, parseToken } from './vault.js';
 
@@ -11,8 +11,8 @@ const MAX_BODY = 16 * 1024;
 
 const signedOut = () => new HttpError(401, 'You’ve been signed out. Sign in again.', 'signed-out');
 
-/** What the app gets to know about an account. */
-const visible = ({ email, username }) => ({ email, username });
+/** What the app gets to know about an account. `billing` is who they are to RevenueCat: not the account's own id, which stays here. */
+const visible = async ({ id, email, username }) => ({ email, username, billing: `pf${(await sha256(`billing:${id}`)).slice(0, 30)}` });
 
 async function signedIn({ request, services }) {
   const [, session] = /^Bearer ([a-z0-9]{40})$/.exec(request.headers.get('authorization')) || [];
@@ -50,7 +50,7 @@ async function vaultOf(user, offered, { services, ip }, again = true) {
 
 async function welcome(context, user, offered) {
   const vault = await vaultOf(user, offered, context);
-  return [200, { session: await accounts.startSession(context.services.db, user), user: visible(user), vault }];
+  return [200, { session: await accounts.startSession(context.services.db, user), user: await visible(user), vault }];
 }
 
 // ---- Getting in ----
@@ -124,7 +124,7 @@ async function useEmail(context) {
 // ---- Signed in ----
 
 async function me(context) {
-  return [200, { user: visible((await signedIn(context)).user) }];
+  return [200, { user: await visible((await signedIn(context)).user) }];
 }
 
 async function username(context) {
@@ -135,7 +135,7 @@ async function username(context) {
   const problem = await accounts.setUsername(services.db, user, wanted);
   if (problem === 'taken') throw new HttpError(409, 'That username is taken. Try another.', 'taken');
   if (problem) throw new HttpError(400, 'Use 3 to 20 letters, numbers or underscores.', 'bad-username');
-  return [200, { user: visible({ ...user, username: wanted }) }];
+  return [200, { user: await visible({ ...user, username: wanted }) }];
 }
 
 async function vault(context) {

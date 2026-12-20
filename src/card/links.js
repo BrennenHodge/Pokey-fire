@@ -1,13 +1,12 @@
 // Links out to shops: real links on the web (long-press, open in a new tab), the browser in the apps.
 import React, { useEffect, useState } from 'react';
 import { Linking, Platform, Pressable, Text } from 'react-native';
-import { api } from '../api';
+import { getConfig } from '../config';
 import { radius, space, type, useTheme } from '../theme';
 import { Icon } from '../ui';
 
 const NONE = { tcgplayer: null, ebay: null };
 let known = null;
-let asking = null;
 
 /** Partner codes for shop links, { tcgplayer, ebay }. Plain links until (or unless) the server says otherwise. */
 export function useAffiliate() {
@@ -15,17 +14,13 @@ export function useAffiliate() {
   useEffect(() => {
     if (known) return undefined;
     let live = true;
-    asking ||= api
-      .config()
-      .then((config) => {
+    getConfig().then(
+      (config) => {
         known = { ...NONE, ...config.affiliate };
-        return known;
-      })
-      .catch(() => {
-        asking = null;
-        return NONE;
-      });
-    asking.then((a) => live && setAffiliate(a));
+        if (live) setAffiliate(known);
+      },
+      () => {},
+    );
     return () => {
       live = false;
     };

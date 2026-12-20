@@ -68,7 +68,7 @@ describe('an email', () => {
     const first = await byEmail(' Ash@Example.com ');
     expect(sent[0].to).toBe('ash@example.com');
     expect(sent[0].text).toContain('https://pokefire.app/signin#link=');
-    expect(first.user).toEqual({ email: 'ash@example.com', username: null });
+    expect(first.user).toEqual({ email: 'ash@example.com', username: null, billing: expect.stringMatching(/^pf[0-9a-f]{30}$/) });
     await api.accountEmail('ash@example.com');
     expect(await api.accountLink(lastLink())).toEqual({ email: 'ash@example.com' });
     const second = await api.accountVerify({ link: lastLink() });
@@ -205,7 +205,7 @@ describe('usernames', () => {
     await api.accountUsername(ash.session, 'ash_k'); // their own
     await api.accountUsername(ash.session, 'ash2');
     await api.accountUsername(gary.session, 'ash_k');
-    expect((await api.account(gary.session)).user).toEqual({ email: 'gary@example.com', username: 'ash_k' });
+    expect((await api.account(gary.session)).user).toEqual({ email: 'gary@example.com', username: 'ash_k', billing: expect.stringMatching(/^pf[0-9a-f]{30}$/) });
   });
 
   test.each(['ab', 'a'.repeat(21), 'a b c', 'ash!', 'ásh', '', '<b>x</b>'])('not %j', async (name) => {
@@ -253,7 +253,7 @@ describe('on a device', () => {
     await p.store.backup.syncNow();
     const { code } = p.store.backupState();
     await signIn(p);
-    expect(p.store.accountUser()).toEqual({ email: 'ash@example.com', username: null });
+    expect(p.store.accountUser()).toEqual({ email: 'ash@example.com', username: null, billing: expect.stringMatching(/^pf[0-9a-f]{30}$/) });
     expect(p.store.backupState().code).toBe(code); // the same backup
     const tablet = await phone();
     await signIn(tablet);

@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Avatar } from '../account/Avatar';
 import { whoIs } from '../account/info';
+import { useBilling } from '../billing';
 import { cardCount } from '../collection';
 import { useNav } from '../nav';
 import { plural } from '../portfolio';
@@ -44,6 +45,7 @@ export default function SettingsScreen({ active }) {
     <Screen maxWidth={640} style={{ gap: space.xl }}>
       <ScreenTitle title="Settings" />
       <Account />
+      <Pro />
       <Cards active={active} onAlerts={() => setSheet('alerts')} />
       <Group title="Appearance" plain>
         <Segmented label="Appearance" options={THEMES} value={theme} onChange={setTheme} />
@@ -89,6 +91,20 @@ function Account() {
         }
         onPress={() => open('account')}
       />
+    </Group>
+  );
+}
+
+/** Only where Pro is on sale. */
+function Pro() {
+  const { open } = useNav();
+  const { on, pro, expires, renews } = useBilling();
+  if (!on) return null;
+  const date = relativeDate(expires);
+  const sub = !pro ? 'Price history, alerts, grading and more' : !expires ? 'Yours for good' : `${renews ? 'Renews' : 'Ends'} ${date}`;
+  return (
+    <Group>
+      <Row icon="sparkles-outline" title="Poke Fire Pro" sub={sub} right={pro ? 'On' : undefined} onPress={() => open('pro')} />
     </Group>
   );
 }

@@ -3,11 +3,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { defaultVariant, findVariant, needsChoice } from '../../shared/variants.js';
 import { api } from '../api';
+import { useCan } from '../billing';
 import { itemValue } from '../collection';
 import { useNav } from '../nav';
 import { alerts, collection, useAlerts, useItems } from '../store';
 import { space, tabular, type, worthText } from '../theme';
 import { Button, EmptyState, FullScreen, Panel, Row, Skeleton, useOnline, useStyles, useToast, useWide } from '../ui';
+import { ProLock } from '../upgrade/ProLock';
 import { bestWayToSell } from '../value/sell';
 import { AddBar, AddSheet } from './AddBar';
 import AlertPanel, { alertSummary } from './AlertPanel';
@@ -254,6 +256,7 @@ function Footer({ current, changeable, selected, onAdd, onChange, onRemove, onFa
 
 /** The parts of the page that open when they're wanted. */
 function Details({ id, view, variants, selected, current, card, history, alertList, affiliate, onOpenSet }) {
+  const canGrade = useCan('grading');
   const grade = current?.grade ?? null;
   const price = current ? current.price : selected?.price;
   const quantity = current?.quantity ?? 1;
@@ -278,7 +281,7 @@ function Details({ id, view, variants, selected, current, card, history, alertLi
       ) : null}
       {price > 0 && !graded ? (
         <Section icon="ribbon-outline" title="Worth grading?" summary="What it costs, and what a 10 must sell for">
-          <GradingPanel card={view} variant={selected} raw={price} guess={guess} affiliate={affiliate} />
+          {canGrade ? <GradingPanel card={view} variant={selected} raw={price} guess={guess} affiliate={affiliate} /> : <ProLock feature="grading" text="See what grading this card would cost, and what a 10 has to sell for to make it worth it." />}
         </Section>
       ) : null}
       {id && (selected?.key || alertList.length) ? (

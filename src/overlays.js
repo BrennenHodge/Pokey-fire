@@ -14,4 +14,5 @@ export const OVERLAYS = {
   triage: lazyPage(() => import('./tools/TriageOverlay')),
   show: lazyPage(() => import('./tools/ShowOverlay')),
   legal: lazyPage(() => import('./settings/LegalOverlay')),
+  pro: lazyPage(() => import('./upgrade/ProOverlay')),
 };
