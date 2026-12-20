@@ -1,0 +1,14 @@
+diff --git a/node_modules/onnxruntime-react-native/android/CMakeLists.txt b/node_modules/onnxruntime-react-native/android/CMakeLists.txt
+index 2f814e8..49cacda 100644
+--- a/node_modules/onnxruntime-react-native/android/CMakeLists.txt
++++ b/node_modules/onnxruntime-react-native/android/CMakeLists.txt
+@@ -87,6 +87,9 @@ set_target_properties(
+              CXX_EXTENSIONS OFF
+              POSITION_INDEPENDENT_CODE ON)
+ 
++# Android 15+ devices can use 16 KB memory pages, and Google Play requires native libraries to support them.
++target_link_options(onnxruntimejsi PRIVATE "-Wl,-z,max-page-size=16384")
++
+ find_library(log-lib log)
+ 
+ target_link_libraries(
