@@ -15,6 +15,7 @@ import onnxruntime
 import torch
 from onnx import helper, numpy_helper
 
+import live
 from common import REPO, SHIP, WORK, load
 from evaluate import nets
 from models import CORNER_SIZE, EMBED_DIM, EMBED_SIZE, MARGIN, TEXT_DIM, TEXT_ROWS, TEXT_SIZE
@@ -94,6 +95,7 @@ def main():
             'files': {k: entry(n) for k, n in names.items()}}
     (SHIP / 'version.json').write_text(json.dumps(info, indent=1), 'utf8', newline='\n')
     print(sum(f['size'] for f in info['files'].values()) / 1e6, 'MB in all')
+    live.main()
 
 
 if __name__ == '__main__':

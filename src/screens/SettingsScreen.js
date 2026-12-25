@@ -142,6 +142,7 @@ function Cards({ active, onAlerts }) {
 }
 
 function Scanning() {
+  const { open } = useNav();
   const [scan, setScan] = useSetting('scan');
   const change = (patch) => setScan((now) => ({ ...now, ...patch }));
   return (
@@ -152,8 +153,9 @@ function Scanning() {
       <Field label="Version" help="Scanning a pile that’s all one version? Choose it here to skip the question.">
         <Segmented label="Version" options={FINISHES} value={scan.finish} onChange={(finish) => change({ finish })} />
       </Field>
-      <ToggleRow title="Take pictures automatically" value={scan.autoCapture ?? true} onChange={(autoCapture) => change({ autoCapture })} />
+      <ToggleRow title="Hands-free" sub="Every card in view is scanned by itself" value={scan.autoCapture ?? true} onChange={(autoCapture) => change({ autoCapture })} />
       <ToggleRow title="Add to my collection" sub="Off: just looks cards up" value={scan.autoAdd ?? true} onChange={(autoAdd) => change({ autoAdd })} />
+      <Row icon="help-circle-outline" title="How it works" onPress={() => open('intro')} />
     </Group>
   );
 }

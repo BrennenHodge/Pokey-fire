@@ -15,11 +15,6 @@ export const NOTE_HEIGHT = 44;
 const MAX_W = 760;
 const PAD = 5;
 
-/** Where the newest card's picture sits in a tray whose top-left corner and width are given, in the same pixels. */
-export function newestPicture({ left, top, width }) {
-  return { x: left + Math.max(0, (width - MAX_W) / 2) + space.md + PAD, y: top + TRAY_HEIGHT - TILE_H + (TILE_H - PIC_H) / 2, w: PIC_W, h: PIC_H };
-}
-
 const styles = (c) => ({
   tray: { height: TRAY_HEIGHT, width: '100%', maxWidth: MAX_W, alignSelf: 'center', justifyContent: 'flex-end' },
   head: { height: HEAD_HEIGHT, width: '100%', maxWidth: MAX_W, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: space.lg, paddingRight: space.sm },
@@ -70,6 +65,7 @@ export function EntryPicture({ entry, width }) {
   const { c } = useTheme();
   const height = Math.round((width * PIC_H) / PIC_W);
   if (isSettled(entry) && entry.image) return <CardImage uri={entry.image} width={width} name={entry.name} eager style={{ height }} />;
+  if (!entry.thumb) return <View style={{ width, height, borderRadius: 4, backgroundColor: c.soft }} />;
   return <Image source={{ uri: entry.thumb }} accessibilityLabel="Your photo" resizeMode="cover" style={{ width, height, borderRadius: 4, backgroundColor: c.soft }} />;
 }
 

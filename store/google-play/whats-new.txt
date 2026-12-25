@@ -1,1 +1,6 @@
-The first release of Poke Fire.
+Scanning is much faster, and there's no button to press.
+
+- Point your camera at a card and it's scanned, at any angle and anywhere in view
+- Lay out several cards and scan them all at once
+- Each card's price shows on the card itself
+- A short introduction the first time you open the app

@@ -1,8 +1,8 @@
 Signing in is optional, and every feature works without it except seeing the same cards on another device. To sign in, enter any email address and type the code we send to it. To delete the account: Account, Delete account. Scanning, saving cards and current prices are free. Poke Fire Pro is an optional auto-renewing subscription (monthly or yearly) that adds full price history, unlimited price alerts, the grading calculator, collection insights and unlimited hands-free scanning. To see it: Settings, Poke Fire Pro. Restore a purchase and the links to the terms and privacy policy are on that page.
 
-To test scanning: open Scan, allow the camera, and hold any Pokémon Trading Card Game card in the frame. With no card to hand, use a photo of one from the photo library, or open Search and enter "Charizard 4/102".
+To test scanning: open Scan, allow the camera, and point it at one or more Pokémon Trading Card Game cards. They are scanned by themselves; there is no button to press. With no card to hand, use a photo of one from the photo library, or open Search and enter "Charizard 4/102".
 
-The app recognises most cards on the phone itself, with models it downloads once (about 9 MB). When it isn't sure, the photo is sent to our server and to an AI provider (xAI or Anthropic) to read the card's name and number. We do not store them. The camera and photo permission messages and our privacy policy say this.
+The app recognises most cards on the phone itself, with models that come with it. When it isn't sure, the photo is sent to our server and to an AI provider (xAI or Anthropic) to read the card's name and number. We do not store them. The camera and photo permission messages and our privacy policy say this.
 
 Your collection is stored on the device and backed up under a random code, which is linked to the account if the user makes one. An email address is collected only for an account. To delete the backup: Settings, Backup.
 

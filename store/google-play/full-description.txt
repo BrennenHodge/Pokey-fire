@@ -2,17 +2,18 @@ Found a box of old cards? Poke Fire tells you what they are and what they're wor
 
 Point your camera at a card from the Pokémon Trading Card Game, or search by name and number. Save it, and your collection's value stays up to date.
 
-SCAN OR SEARCH
-- Scan a card to find the exact version
+Scan or search
+- Point your camera at a card and it's scanned, at any angle, with no button to press
+- Lay out several cards and scan them all at once
 - Search by name, number or set
 - English and Japanese cards
 
-PRICES YOU CAN CHECK
+Prices you can check
 - Every price shows its source and date
 - Choose the version you have: normal, holo, reverse holo, 1st Edition
 - Set a card's condition, or enter your own price
 
-YOUR COLLECTION
+Your collection
 - See what your cards are worth in total
 - Set a price alert, free
 - See how close you are to finishing a set
@@ -20,22 +21,22 @@ YOUR COLLECTION
 - Share a link to your collection, only if you want to
 - Import and export your list for free
 
-READY TO SELL?
+Ready to sell?
 - Compare what you'd keep after fees and postage
 
-POKE FIRE PRO (OPTIONAL)
+Poke Fire Pro (optional)
 Scanning, saving your cards and today's prices are free, with no limit. Pro adds:
 - Full price history for every card and for your whole collection
 - As many price alerts as you like
 - A grading calculator: what a graded card would need to sell for to make grading worth it
 - Collection insights: what moved, which sets hold the value, and what you paid
-- Hands-free scanning for big piles
+- Unlimited hands-free scanning, for big piles
 
-PRIVATE BY DESIGN
+Private by design
 - No ads, no tracking, and no account needed
 - Your collection is saved on your device, with a backup you can turn off or delete
 
-Prices and fees are estimates, not appraisals or financial advice. Scanning needs an internet connection.
+Prices and fees are estimates, not appraisals or financial advice. Prices need an internet connection.
 
 Poke Fire Pro is a subscription, by the month or the year. It renews until you cancel, which you can do at any time in your store account settings. Terms: https://pokefire.app/legal/terms. Privacy: https://pokefire.app/legal/privacy.
 

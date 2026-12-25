@@ -11,6 +11,7 @@ export const OVERLAYS = {
   removed: lazyPage(() => import('./settings/RemovedOverlay')),
   backup: lazyPage(() => import('./settings/BackupOverlay')),
   import: lazyPage(() => import('./settings/ImportOverlay')),
+  intro: lazyPage(() => import('./intro/IntroOverlay')),
   triage: lazyPage(() => import('./tools/TriageOverlay')),
   show: lazyPage(() => import('./tools/ShowOverlay')),
   legal: lazyPage(() => import('./settings/LegalOverlay')),

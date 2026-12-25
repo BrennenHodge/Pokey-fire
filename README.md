@@ -149,6 +149,12 @@ node --env-file=server/.env scripts/benchmark/run.mjs photos --yes
 
 ## Card recognition
 
-The web app and the phone apps recognise cards on the device, with the same files in `public/scan/`: the web runs them in a worker with ONNX Runtime Web, the phone apps with ONNX Runtime for React Native (`src/scan/recognizer.js`), after downloading the models and card index once (about 9 MB). A photo goes to the server only when the device isn't sure, or can't run the models (Expo Go, or an old build). Changing anything in `public/scan/` means running `node scripts/asset-versions.mjs`, so browsers and phones fetch the new files. The files are made by the Python scripts in `scripts/recognition/`, which need PyTorch and an NVIDIA GPU. `python scripts/recognition/retrain.py --cards` adds new cards in about 20 minutes; `retrain.py` explains the rest. Pictures and checkpoints go in `~/.cache/card-recognition`, or wherever `CARD_WORK` points.
+The web app and the phone apps recognise cards on the device, with the same two models in `public/scan/`. `find.onnx` finds every card in a camera picture, whatever its place and angle. `read.onnx` straightens each of them and compares it with every card we know. Both take the camera's own bytes and do all the picture work inside the model, because JavaScript in the phone apps is too slow for that. The web runs them in a worker with ONNX Runtime Web, after downloading them once (about 16 MB with the runtime). The phone apps run them with ONNX Runtime for React Native (`src/scan/recognizer.js`); the models come with the app, and newer ones from the site are fetched in the background.
+
+The camera (`src/scan/CardCamera.js` and `CardCamera.web.js`) gives each picture to `src/scan/scanLoop.js`. `src/scan/live.js` follows the cards from picture to picture and decides when to take one, so there's nothing to line up and no button to press. A photo goes to the server only when the device isn't sure, or can't run the models (Expo Go, or an old browser).
+
+`version.json` also lists `corners`, `embed`, `text`, `vectors` and `wording`. The first version of the phone apps downloads those, so they have to stay.
+
+Changing anything in `public/scan/` means running `node scripts/asset-versions.mjs`, so browsers and phones fetch the new files. The files are made by the Python scripts in `scripts/recognition/`, which need PyTorch and an NVIDIA GPU. `python scripts/recognition/retrain.py --cards` adds new cards in about 20 minutes; `retrain.py` explains the rest. Pictures and checkpoints go in `~/.cache/card-recognition`, or wherever `CARD_WORK` points.
 
 Poke Fire is not affiliated with Nintendo, The Pokémon Company, Creatures or GAME FREAK.

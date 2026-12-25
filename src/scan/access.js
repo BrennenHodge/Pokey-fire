@@ -1,11 +1,11 @@
 // Whether the app may use the camera. (access.web.js is the browser's version and says what each function is for.)
 import { AppState, Linking } from 'react-native';
-import { Camera } from 'expo-camera';
+import { VisionCamera } from 'react-native-vision-camera';
 
-const state = ({ granted, canAskAgain }) => (granted ? 'granted' : canAskAgain ? 'prompt' : 'denied');
+const STATES = { authorized: 'granted', 'not-determined': 'prompt' };
 
-export const cameraAccess = async () => state(await Camera.getCameraPermissionsAsync());
-export const askForCamera = async () => ((await Camera.requestCameraPermissionsAsync()).granted ? 'granted' : 'denied');
+export const cameraAccess = async () => STATES[VisionCamera.cameraPermissionStatus] ?? 'denied';
+export const askForCamera = async () => ((await VisionCamera.requestCameraPermission()) ? 'granted' : 'denied');
 
 // The only way to change it is in the phone's settings, so look again on the way back.
 export function onAccessChange(callback) {

@@ -1,16 +1,14 @@
-// What shows in place of the camera: the first visit, and when there is no camera to show.
+// What shows in place of the camera when there is none to show.
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { palettes, space, ThemeContext, type } from '../theme';
 import { Appear, Button, Icon } from '../ui';
 import { openSettings } from './access';
-import { Corners } from './Viewfinder';
 
 const c = palettes.dark;
 const dark = { c, dark: true };
 
 const MESSAGES = {
-  primer: { title: 'Scan your cards', text: 'Hold up one card after another. Each is named, priced and added to your collection.', action: 'Turn on camera' },
   denied: {
     icon: 'lock-closed-outline',
     title: 'The camera is blocked',
@@ -27,46 +25,26 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: c.bg },
   inside: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   top: { width: '100%', maxWidth: 360, alignItems: 'center', justifyContent: 'center', gap: space.sm },
-  // A little viewfinder with a card in it.
-  frame: { width: 132, height: 184, alignItems: 'center', justifyContent: 'center', marginBottom: space.xl },
-  card: { width: 108, height: 151, borderRadius: 8, padding: 9, gap: 8, backgroundColor: c.soft },
-  art: { height: 62, borderRadius: 4, backgroundColor: c.softPressed },
-  line: { height: 7, borderRadius: 4, backgroundColor: c.softPressed },
   icon: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: c.soft, marginBottom: space.sm },
   title: { ...type.heading, fontSize: 24, lineHeight: 30, color: c.text, textAlign: 'center' },
   text: { ...type.body, color: c.muted, textAlign: 'center', textWrap: 'balance' },
-  link: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  linkText: { ...type.small, fontWeight: '600', color: c.muted },
   buttons: { width: '100%', maxWidth: 360, gap: space.sm, marginTop: space.lg },
   note: { ...type.small, color: c.muted, textAlign: 'center', textWrap: 'balance', marginTop: space.xs },
 });
 
-const Drawing = () => (
-  <View aria-hidden style={s.frame}>
-    <Corners color={c.text} />
-    <View style={s.card}>
-      <View style={[s.line, { width: '55%' }]} />
-      <View style={s.art} />
-      <View style={s.line} />
-      <View style={[s.line, { width: '80%' }]} />
-      <View style={[s.line, { width: '40%' }]} />
-    </View>
-  </View>
-);
+/** What's said about a card this device can't recognise. */
+export const PRIVACY_NOTE = 'If your phone can’t tell which card it is, the photo goes to our server and an AI service to read it. We don’t keep it.';
 
-/** kind: 'primer' | 'denied' | 'missing' | 'busy' | 'failed' | 'unsupported' */
-export default function CameraMessage({ kind, onStart, onPhotos, onRestore }) {
+/** kind: 'denied' | 'missing' | 'busy' | 'failed' | 'unsupported' */
+export default function CameraMessage({ kind, onStart, onPhotos }) {
   const { icon, title, text, action } = MESSAGES[kind];
-  const small = useWindowDimensions().height < 600; // no room for the drawing
-  const primer = kind === 'primer';
+  const small = useWindowDimensions().height < 600; // no room for the picture
   return (
     <ThemeContext.Provider value={dark}>
       <Appear kind="fade" style={s.page}>
         <ScrollView contentContainerStyle={s.inside}>
-          <View style={[s.top, primer && { flexGrow: 1 }]}>
-            {small ? null : primer ? (
-              <Drawing />
-            ) : (
+          <View style={s.top}>
+            {small ? null : (
               <View style={s.icon}>
                 <Icon name={icon} size={32} color={c.text} />
               </View>
@@ -79,14 +57,7 @@ export default function CameraMessage({ kind, onStart, onPhotos, onRestore }) {
           <View style={s.buttons}>
             {action ? <Button label={action} onPress={kind === 'denied' && openSettings ? openSettings : onStart} /> : null}
             <Button secondary={Boolean(action)} label="Choose a photo" onPress={onPhotos} />
-            {onRestore ? (
-              <Pressable role="button" onPress={onRestore} style={s.link}>
-                <Text style={s.linkText}>Restore my cards</Text>
-              </Pressable>
-            ) : null}
-            {primer || kind === 'unsupported' ? (
-              <Text style={s.note}>If your phone can’t tell which card it is, the photo goes to our server and an AI service to read it. We don’t keep it.</Text>
-            ) : null}
+            {kind === 'unsupported' ? <Text style={s.note}>{PRIVACY_NOTE}</Text> : null}
           </View>
         </ScrollView>
       </Appear>

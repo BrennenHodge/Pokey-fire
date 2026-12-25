@@ -9,11 +9,10 @@ import { createPipeline } from './pipeline';
 import { recognizer } from './recognizer';
 
 export const SCAN_DEFAULTS = {
-  mode: 'single', // or 'binder': nine cards to a photo
   lang: 'en', // or 'ja'
   finish: 'auto', // or one that every card in the batch has: 'normal', 'holofoil', 'reverse-holofoil'
   autoAdd: true, // false: only look cards up
-  autoCapture: true,
+  autoCapture: true, // take every card the camera sees; otherwise only when the button is pressed
   sound: true, // a shutter click, and a cash register for each card found
 };
 
@@ -91,6 +90,11 @@ function setLoading(on) {
   loading = on;
   watchers.forEach((fn) => fn());
 }
+let progress = 0;
+function setProgress(value) {
+  progress = value;
+  watchers.forEach((fn) => fn());
+}
 const watch = (fn) => {
   watchers.add(fn);
   return () => watchers.delete(fn);
@@ -99,15 +103,29 @@ const watch = (fn) => {
 /** The download is the owner's to allow: they're paying for the data, and haven't said. */
 const needsAsking = () => savesData() && !getSetting('scanReady') && getSetting('scanDownload') == null;
 
-/** Gets on-device recognition ready in the background. Until then, and if it can't be, cards are identified by the server. */
-export async function prepareRecognizer() {
-  if (!recognizer.supported || recognizer.ready || loading || Date.now() < notBefore || getSetting('scanDownload') === false || needsAsking()) return;
+let preparing = null;
+
+/**
+ * Gets on-device recognition ready in the background. Until then, and if it can't be, cards are identified by the server.
+ * Resolves when it's ready, or won't be for now.
+ */
+export function prepareRecognizer() {
+  if (!recognizer.supported || recognizer.ready || refused()) return Promise.resolve();
+  preparing ??= prepare().finally(() => {
+    preparing = null;
+  });
+  return preparing;
+}
+
+const refused = () => Date.now() < notBefore || (recognizer.download > 0 && (getSetting('scanDownload') === false || needsAsking()));
+
+async function prepare() {
   clearTimeout(timer);
   setLoading(true);
   try {
     await willKeep();
-    if (getSetting('scanDownload') === false) return;
-    await recognizer.load();
+    if (refused()) return;
+    await recognizer.load({ onProgress: setProgress });
     failures = 0;
     setSetting('scanReady', true);
   } catch {
@@ -117,6 +135,7 @@ export async function prepareRecognizer() {
     timer.unref?.();
   } finally {
     setLoading(false);
+    setProgress(0);
   }
 }
 
@@ -127,15 +146,28 @@ export function retryRecognizer() {
   prepareRecognizer();
 }
 
-/** { on, set(on), notice: 'ask' before the first download, 'getting' during it, otherwise null } */
+/**
+ * Whether cards can be recognised here: 'ready', 'loading' (it soon will be), or 'off' (they go to the server, one at a time).
+ * progress: 0..1 while it's loading.
+ */
+export function useRecognizer() {
+  const read = () => (recognizer.ready ? 'ready' : loading ? 'loading' : 'off');
+  const state = useSyncExternalStore(watch, read, read);
+  const done = useSyncExternalStore(watch, () => progress, () => 0);
+  return { state, progress: done };
+}
+
+/** { needed: there's something to download, on, set(on), notice: 'ask' before the first download, 'getting' during it, otherwise null } */
 export function useScanDownload() {
   const [wanted] = useSetting('scanDownload');
   const [had] = useSetting('scanReady');
   const getting = useSyncExternalStore(watch, () => loading, () => loading);
-  const ask = recognizer.supported && needsAsking();
+  const needed = recognizer.supported && recognizer.download > 0;
+  const ask = needed && needsAsking();
   return {
+    needed,
     on: wanted !== false && !ask,
-    notice: !recognizer.supported || had || wanted === false ? null : ask ? 'ask' : getting ? 'getting' : null,
+    notice: !needed || had || wanted === false ? null : ask ? 'ask' : getting ? 'getting' : null,
     async set(on) {
       await setSetting('scanDownload', on);
       notBefore = 0;

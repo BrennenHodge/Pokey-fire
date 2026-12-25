@@ -483,16 +483,47 @@ describe('recognising cards on the device', () => {
     await s.pipeline.add(shot());
     expect(s.first()).toMatchObject({ status: 'saved', card: { name: 'From the catalogue' } });
   });
+});
 
-  it('drops binder pockets with nothing in them', async () => {
-    const s = setup({ recognizer: eyes({ status: 'none', best: null, candidates: [] }) });
-    await s.pipeline.add(shot('pocket', { pocket: true }));
-    expect(s.entries()).toEqual([]);
-    const asked = setup({ identify: async () => ({ status: 'none', reason: 'not-a-card', matches: [] }) });
-    await asked.pipeline.add(shot('pocket', { pocket: true }));
-    expect(asked.entries()).toEqual([]);
-    await asked.pipeline.add(shot('not a pocket'));
-    expect(asked.first()).toMatchObject({ status: 'none', reason: 'not-a-card' });
+describe('cards from the live camera', () => {
+  const live = (card, ref, more) => ({ kind: 'card', auto: true, ref, known: { status: 'sure', best: { cardId: card.id }, candidates: [{ cardId: card.id }] }, image: Promise.resolve(`photo of ${card.id}`), thumb: Promise.resolve(`small ${card.id}`), ...more });
+
+  it('are saved without waiting for their picture, all at once', async () => {
+    const s = setup();
+    const never = new Promise(() => {});
+    await Promise.all([s.pipeline.add(live(A, 1, { image: never, thumb: never })), s.pipeline.add(live(B, 2, { image: never, thumb: never }))]);
+    expect(s.api.identify).not.toHaveBeenCalled();
+    expect(s.owned()).toEqual({ 'a/holofoil': 1, 'b/normal': 1 });
+    expect(s.entries().map((e) => e.marks).sort()).toEqual([[1], [2]]);
+  });
+
+  it('are as many copies as it says there are', async () => {
+    const s = setup();
+    await s.pipeline.add(live(A, 1));
+    await s.pipeline.add(live(A, 1));
+    expect(s.first()).toMatchObject({ copies: 2, marks: [1], thumb: 'small a' });
+  });
+
+  it('go to the server with the best guesses when this device can’t tell', async () => {
+    const recognizer = { ready: true, identify: vi.fn() };
+    const s = setup({ recognizer });
+    await s.pipeline.add(live(A, 1, { kind: 'photo', known: { status: 'check', reason: 'reprint', candidates: [{ cardId: 'b' }, { cardId: 'a' }] } }));
+    expect(recognizer.identify).not.toHaveBeenCalled(); // it has had its look
+    expect(s.api.identify).toHaveBeenCalledWith('photo of a', { lang: 'en', candidates: ['b', 'a'] });
+  });
+
+  it('are mentioned, not added, when they’re seen again', async () => {
+    const s = setup();
+    await s.pipeline.add(live(A, 1));
+    const { id } = s.first();
+    expect(s.pipeline.seen(live(A, 1))).toBe(true);
+    expect(s.news()).toMatchObject({ id, kind: 'again' });
+    // The camera has since forgotten it had seen the card.
+    expect(s.pipeline.seen(live(A, 7))).toBe(true);
+    expect(s.first().marks).toEqual([1, 7]);
+    expect(s.owned()).toEqual({ 'a/holofoil': 1 });
+    await s.pipeline.remove(id);
+    expect(s.pipeline.seen(live(A, 1))).toBe(false);
   });
 });
 

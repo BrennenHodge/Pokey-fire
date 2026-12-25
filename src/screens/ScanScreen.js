@@ -2,13 +2,12 @@ import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } fr
 import { StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useBilling } from '../billing';
+import Intro from '../intro/Intro';
 import { lazyPage } from '../lazy';
 import { useNav } from '../nav';
 import { autoScansLeft, countAutoScan, FREE } from '../pro';
 import { buzz, cheer } from '../scan/buzz';
-import { Flight } from '../scan/Celebrate';
 import { askForCamera, cameraAccess, onAccessChange } from '../scan/access';
-import { guideRect } from '../scan/analyze';
 import CameraMessage from '../scan/CameraMessage';
 import CardCamera from '../scan/CardCamera';
 import Controls, { CONTROLS_HEIGHT } from '../scan/Controls';
@@ -17,15 +16,16 @@ import { NotFoundSheet, QueueSheet, SummarySheet } from '../scan/ListSheets';
 import News from '../scan/News';
 import OptionsSheet from '../scan/OptionsSheet';
 import { readingText } from '../scan/pipeline';
-import { keepUnpriced, prepareRecognizer, retryRecognizer, session, useScanDownload, useScanOptions, useScanSession } from '../scan/session';
+import { recognizer } from '../scan/recognizer';
+import { keepUnpriced, prepareRecognizer, retryRecognizer, session, useRecognizer, useScanDownload, useScanOptions, useScanSession } from '../scan/session';
 import { shotsFromPhoto } from '../scan/shots';
 import { chaChing, ding, shutter } from '../scan/sounds';
 import { foreignText, queueCounts, queueOf, trayOf, trayTotals, waitingText } from '../scan/summary';
-import Tray, { HEAD_HEIGHT, newestPicture, NOTE_HEIGHT, TRAY_HEIGHT, TrayHead, TrayNote } from '../scan/Tray';
-import Viewfinder from '../scan/Viewfinder';
-import { useScanQueue, useSetting } from '../store';
-import { palettes, space, ThemeContext, worthText } from '../theme';
-import { useOnline, useToast, useToastRoom } from '../ui';
+import Tray, { HEAD_HEIGHT, NOTE_HEIGHT, TRAY_HEIGHT, TrayHead, TrayNote } from '../scan/Tray';
+import Viewfinder, { createMarks } from '../scan/Viewfinder';
+import { getSetting, useScanQueue, useSetting } from '../store';
+import { palettes, space, ThemeContext } from '../theme';
+import { Portal, useOnline, useToast, useToastRoom } from '../ui';
 
 const CardPicker = lazyPage(() => import('../card/CardPicker'));
 
@@ -44,13 +44,12 @@ const s = StyleSheet.create({
 });
 
 const MOST_PHOTOS = 30;
-const GOT_IT_MS = 1100; // how long "Got it" stays up after a picture
 const FOUND = new Set(['saved', 'choice', 'looked']);
 const CHEER_MS = 20_000; // a card found this long after the owner last did something is a queued photo settling: no fanfare
-const FOUND_MS = 1300; // how long the tick is up
+const QUIET_NEWS = new Set(['check', 'saved', 'choice', 'looked', 'again']); // what the outlines already say, when there are several cards
 
 /**
- * 'checking', then 'primer' (first visit), 'on', or what's wrong ('denied', 'missing', 'busy', 'failed', 'unsupported').
+ * 'checking', then 'intro' (first visit), 'on', or what's wrong ('denied', 'missing', 'busy', 'failed', 'unsupported').
  * A returning owner goes straight to the camera, even where the browser will ask them again.
  */
 function useCameraState() {
@@ -59,17 +58,19 @@ function useCameraState() {
   const usedBefore = useRef(used);
 
   const start = useCallback(async () => {
+    usedBefore.current = true;
+    setUsed(true);
     const access = await askForCamera();
     setState(access === 'granted' ? 'on' : access);
-  }, []);
+  }, [setUsed]);
   useEffect(() => {
     let live = true;
     const decide = (access) => {
       if (!live) return;
-      if (access === 'denied' || access === 'unsupported') setState(access);
+      if (!usedBefore.current) setState('intro');
+      else if (access === 'denied' || access === 'unsupported') setState(access);
       else if (access === 'granted') setState('on');
-      else if (usedBefore.current) start();
-      else setState('primer');
+      else start();
     };
     cameraAccess().then(decide, () => decide('unknown'));
     const stop = onAccessChange((access) => {
@@ -81,11 +82,7 @@ function useCameraState() {
     };
   }, [start]);
 
-  const started = useCallback(() => {
-    usedBefore.current = true;
-    setUsed(true);
-  }, [setUsed]);
-  return { state, start, started, failed: setState };
+  return { state, start, failed: setState };
 }
 
 export default function ScanScreen({ active }) {
@@ -101,16 +98,15 @@ export default function ScanScreen({ active }) {
   const photos = useScanQueue();
   const download = useScanDownload();
   const camera = useRef(null);
-  const { state, start, started, failed } = useCameraState();
+  const { state, start, failed } = useCameraState();
+  const scanner = useRecognizer();
+  const [marks] = useState(createMarks);
   const [live, setLive] = useState(null); // { torch } while the camera is running
   const [torch, setTorch] = useState(false);
-  const [status, setStatus] = useState('starting');
-  const [taken, setTaken] = useState(0);
+  const [status, setStatus] = useState('starting'); // a key of STATUS_TEXT (Viewfinder.js)
+  const [flashes, setFlashes] = useState(0); // pictures the owner has taken with the button
   const [size, setSize] = useState(null);
   const [sheet, setSheet] = useState(null); // { name, id }
-  const [gotIt, setGotIt] = useState(false);
-  const [flights, setFlights] = useState([]); // photos on their way to the tray: [{ key, uri, from }]
-  const [found, setFound] = useState(null); // { key, price } for the card just found
   const heard = useRef(news?.at); // news from before the page opened isn't cheered
   const actedAt = useRef(0); // when the owner last took a picture or answered something here
   const cheeredAt = useRef(0);
@@ -120,8 +116,9 @@ export default function ScanScreen({ active }) {
   const queue = useMemo(() => queueOf(photos, entries), [photos, entries]);
   const counts = useMemo(() => queueCounts(queue), [queue]);
   const why = waitingText({ limit, online });
-  const binder = options.mode === 'binder';
   const running = state === 'on' && active;
+  const [begun, setBegun] = useState(false); // once it's been on, the camera stays there, resting, behind the other pages
+  if (running && !begun) setBegun(true);
   const side = size?.height < 420 && size.width > size.height * 1.3;
   const headed = tray.length > 0 || counts.look + counts.waiting > 0;
   const deck = CONTROLS_HEIGHT + (tray.length ? TRAY_HEIGHT : NOTE_HEIGHT);
@@ -135,22 +132,21 @@ export default function ScanScreen({ active }) {
   }, [online]);
 
   // A camera that's off has nothing to say, and no light.
-  // Nor anything to celebrate when it comes back.
   useEffect(() => {
     if (running) return;
     setLive(null);
     setTorch(false);
     setStatus('starting');
-    setTaken(0);
-    setFound(null);
-    setFlights([]);
+    setFlashes(0);
   }, [running]);
 
+  // Ready to scan by the time the camera is.
+  useEffect(() => {
+    if (running || (active && state === 'intro' && !recognizer.download)) prepareRecognizer();
+  }, [running, active, state]);
+
   const inset = side ? { top: 0, right: SIDE, bottom: 0 } : { top: headed ? HEAD_HEIGHT : 0, right: 0, bottom: deck };
-  const guide = useMemo(
-    () => size && guideRect(size.width - inset.right, size.height, { share: binder ? 0.94 : 0.8, top: inset.top + space.sm, bottom: inset.bottom + space.xl }),
-    [size, binder, inset.top, inset.right, inset.bottom],
-  );
+  const area = useMemo(() => size && { x: 0, y: inset.top, w: size.width - inset.right, h: size.height - inset.top - inset.bottom }, [size, inset.top, inset.right, inset.bottom]);
 
   const tell = (message) => toast(message, { tone: 'bad' });
   const attempt = (work) => {
@@ -161,69 +157,48 @@ export default function ScanScreen({ active }) {
   function onLive(details) {
     setLive(details);
     setStatus('search');
-    started();
-    prepareRecognizer();
   }
 
-  // "Got it" stays up long enough to be read: the camera moves on to "Next card" at once.
-  useEffect(() => {
-    if (!gotIt) return undefined;
-    const timer = setTimeout(() => setGotIt(false), GOT_IT_MS);
-    return () => clearTimeout(timer);
-  }, [gotIt, taken]);
+  // With several cards in view, the outlines say what happened to each; a notice about one of them would only be in the way.
+  const crowded = useMemo(() => marks.get().length > 1, [marks, news?.at]);
 
-  // A cash register and a tick for each card found; a soft note for one that's already in the tray.
+  // A cash register for what's found; a soft note for a card that's already in the tray.
   useEffect(() => {
     if (!news || news.at === heard.current) return;
     heard.current = news.at;
     if (!active || Date.now() - actedAt.current > CHEER_MS || Date.now() - cheeredAt.current < 400) return;
     cheeredAt.current = Date.now();
     if (FOUND.has(news.kind)) {
-      const entry = tray.find((e) => e.id === news.id);
-      const price = entry && entry.price != null ? worthText(entry.price, entry.estimate) : null;
       if (options.sound) chaChing();
       cheer();
-      if (running) setFound({ key: news.at, price });
-    } else if (news.kind === 'again') {
+    } else if (news.kind === 'again' && !crowded) {
       if (options.sound) ding();
       buzz();
     }
-  }, [news, active, running, tray, options.sound]);
-
-  useEffect(() => {
-    if (!found) return undefined;
-    const timer = setTimeout(() => setFound(null), FOUND_MS);
-    return () => clearTimeout(timer);
-  }, [found]);
+  }, [news, active, crowded, options.sound]);
 
   function onShots(shots) {
-    if (!shots.length) {
-      setStatus('empty');
-      return;
+    const byHand = !shots[0].auto;
+    const fresh = shots.filter((shot) => shot.kind !== 'again');
+    // Taken before, but no longer in the tray: the owner took it out, so here it is again.
+    const gone = shots.filter((shot) => shot.kind === 'again' && !session.seen(shot));
+    if (gone.length) {
+      camera.current?.again(gone.map((shot) => shot.ref));
+      if (byHand) camera.current?.capture();
     }
-    if (binder) setStatus('binder');
-    if (shots[0].auto && billing.on && !billing.pro) {
-      const used = countAutoScan(autoUsed);
+    actedAt.current = Date.now();
+    if (byHand) {
+      if (options.sound) shutter();
+      buzz();
+      setFlashes((n) => n + 1);
+    } else if (fresh.length && billing.on && !billing.pro) {
+      const used = countAutoScan(getSetting('autoScans'), Date.now(), fresh.length);
       setAutoUsed(used);
       if (autoScansLeft(used, billing) === 0) {
         toast(`That’s today’s ${FREE.autoScans} hands-free scans. Tap the button to keep scanning.`, { sticky: true, action: { label: 'See Pro', onPress: () => open('pro', { feature: 'autoScan' }) } });
       }
     }
-    actedAt.current = Date.now();
-    if (options.sound) shutter();
-    buzz();
-    prepareRecognizer();
-    setTaken((n) => n + 1);
-    setGotIt(true);
-    if (!binder && shots.length === 1 && guide && shots[0].thumb) {
-      const flight = { key: `${Date.now()} ${Math.random()}`, uri: shots[0].thumb, from: guide };
-      setFlights((now) => [...now.slice(-2), flight]);
-      // The last card's notice makes way, so the new photo is seen landing in the tray.
-      const shown = session.get().news;
-      const last = shown && session.get().entries.find((e) => e.id === shown.id);
-      if (last && (last.status === 'saved' || last.status === 'looked')) session.hush();
-    }
-    shots.forEach((shot) => session.add(shot));
+    fresh.forEach((shot) => session.add(shot));
   }
 
   async function choosePhotos() {
@@ -235,13 +210,12 @@ export default function ScanScreen({ active }) {
       return;
     }
     if (picked.canceled) return;
-    prepareRecognizer();
     let bad = 0;
+    await prepareRecognizer(); // finding every card in a photo takes the scanner
     // One at a time: photos are big, and phones are short of memory.
     for (const asset of picked.assets.slice(0, MOST_PHOTOS)) {
       try {
-        const shots = await shotsFromPhoto(asset, { binder });
-        if (!shots.length) tell('There were no cards in that photo.');
+        const shots = await shotsFromPhoto(asset, { lang: options.lang });
         shots.forEach((shot) => session.add(shot));
       } catch {
         bad++;
@@ -284,8 +258,9 @@ export default function ScanScreen({ active }) {
 
   function retake(id) {
     setSheet(null);
+    const refs = session.get().entries.find((e) => e.id === id)?.marks ?? [];
     session.discard(id);
-    camera.current?.again?.();
+    camera.current?.again(refs);
   }
 
   const openEntry = useCallback((id) => {
@@ -308,18 +283,23 @@ export default function ScanScreen({ active }) {
   const picking = sheet?.name === 'pick' ? entry ?? queued : null;
   const unread = sheet?.name === 'none' ? entry ?? (queued && { ...queued, thumb: queued.thumb ?? queued.image }) : null;
   const settled = entry?.status === 'saved' || entry?.status === 'looked';
-  const flying = flights.length > 0; // the newest card's notice waits until its photo has landed
-  const newsEntry = !flying && news && tray.find((e) => e.id === news.id && (news.kind === 'choice' ? e.status === 'saved' : news.kind === 'again' ? e.status === 'saved' || e.status === 'looked' : e.status === news.kind));
-  const missed = (status === 'got' || status === 'next') && (entries[0]?.status === 'none' || entries[0]?.status === 'unsaved');
-  const shown = !live ? 'starting' : binder ? (status === 'empty' ? 'empty' : 'binder') : missed ? 'missed' : gotIt ? 'got' : !hands ? 'manual' : status;
-  const landing = size && newestPicture(side ? { left: size.width - SIDE, top: size.height - CONTROLS_HEIGHT - TRAY_HEIGHT, width: SIDE } : { left: 0, top: size.height - CONTROLS_HEIGHT - TRAY_HEIGHT, width: size.width });
+  const newsEntry =
+    news && !(crowded && QUIET_NEWS.has(news.kind)) && tray.find((e) => e.id === news.id && (news.kind === 'choice' ? e.status === 'saved' : news.kind === 'again' ? e.status === 'saved' || e.status === 'looked' : e.status === news.kind));
+  const manual = !hands && (status === 'reading' || status === 'still');
+  const shown = !live ? 'starting' : status === 'blind' && scanner.state === 'loading' ? 'loading' : manual ? 'tap' : status;
   const note = {
-    ask: { text: 'Faster scanning is a 12 MB download', action: ['Get it', () => download.set(true)] },
-    getting: { text: 'Getting faster scanning ready (12 MB)', action: ['Not now', () => download.set(false)] },
+    ask: { text: `Hands-free scanning is a ${recognizer.download} MB download`, action: ['Get it', () => download.set(true)] },
+    getting: { text: `Getting hands-free scanning ready (${recognizer.download} MB)`, action: ['Not now', () => download.set(false)] },
   }[live && download.notice] ?? { text: options.autoAdd ? 'Cards you scan are added to your collection' : 'Adding is off. You’ll just see prices' };
 
-  // The first visit has the page to itself, until a photo brings in a card.
-  if (state === 'primer' && !tray.length) return <CameraMessage kind="primer" onStart={start} onPhotos={choosePhotos} onRestore={items.length ? null : () => open('backup', { restore: true })} />;
+  // The first visit starts with what the app is for.
+  if (state === 'intro') {
+    return active ? (
+      <Portal>
+        <Intro onMove={prepareRecognizer} onDone={start} onRestore={items.length ? null : () => open('backup', { restore: true })} />
+      </Portal>
+    ) : null;
+  }
   const problem = state !== 'on' && state !== 'checking' ? state : null;
 
   const head = headed ? <TrayHead totals={totals} queue={counts} onQueue={() => setSheet({ name: 'queue' })} onDone={tray.length ? () => setSheet({ name: 'summary' }) : null} /> : null;
@@ -328,10 +308,25 @@ export default function ScanScreen({ active }) {
     <View style={s.page} onLayout={(e) => setSize(e.nativeEvent.layout)}>
       <ThemeContext.Provider value={DARK}>
         <View style={[s.camera, problem ? inset : { right: inset.right }]}>
-          {running ? (
-            <CardCamera ref={camera} guide={guide} auto={hands && !sheet} binder={binder} onShots={onShots} onStatus={setStatus} onLive={onLive} onProblem={failed} />
+          {begun && state === 'on' ? (
+            <CardCamera
+              ref={camera}
+              active={running}
+              area={area}
+              auto={hands && !sheet}
+              foreign={options.lang !== 'en'}
+              onShots={onShots}
+              onMarks={marks.set}
+              onStatus={setStatus}
+              onLive={onLive}
+              onProblem={failed}
+              onLost={() => {
+                recognizer.unload();
+                prepareRecognizer();
+              }}
+            />
           ) : null}
-          {problem ? <CameraMessage kind={problem} onStart={start} onPhotos={choosePhotos} /> : running ? <Viewfinder rect={guide} status={shown} binder={binder} taken={taken} covered={Boolean(newsEntry) && !side} found={found} /> : null}
+          {problem ? <CameraMessage kind={problem} onStart={start} onPhotos={choosePhotos} /> : running ? <Viewfinder area={area} marks={marks} tray={tray} status={shown} progress={scanner.progress} flashes={flashes} covered={Boolean(newsEntry) && !side} /> : null}
         </View>
 
         {side || !head ? null : <View style={s.head}>{head}</View>}
@@ -361,9 +356,6 @@ export default function ScanScreen({ active }) {
             />
           ) : null}
         </View>
-        {landing
-          ? flights.map((f) => <Flight key={f.key} uri={f.uri} from={f.from} to={landing} onDone={() => setFlights((now) => now.filter((x) => x.key !== f.key))} />)
-          : null}
       </ThemeContext.Provider>
 
       {sheet?.name === 'options' ? <OptionsSheet onClose={close} /> : null}

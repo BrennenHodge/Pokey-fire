@@ -1,308 +1,290 @@
-// The camera's eye: finding a card in a picture, and deciding when to take one.
+// The camera's eye: following cards from picture to picture, and taking each one once.
 import { describe, expect, it } from 'vitest';
-import { guideRect, likeness, lookAt, looksEmpty, padRect, sharpness, visibleRect } from '../src/scan/analyze.js';
-import { createAutoCapture } from '../src/scan/autoCapture.js';
-import { CARD_ASPECT, findCard, findCardInPhoto, quadOf } from '../src/scan/findCard.js';
+import { flip, quadCentre } from '../public/scan/pipeline.js';
+import { behind, boxOf, inSight, onScreen, padRect, quadOf, turnOf, visibleRect } from '../src/scan/frame.js';
+import { createWatcher } from '../src/scan/live.js';
+import { createScanLoop } from '../src/scan/scanLoop.js';
+import { worthTaking } from '../src/scan/worthTaking.js';
 
-const W = 180;
-const H = 248;
-const GUIDE = { x: 29, y: 40, w: 122, h: 122 / CARD_ASPECT };
-
-const random = (seed) => () => {
-  seed = (seed * 1664525 + 1013904223) >>> 0;
-  return seed / 4294967296;
-};
-
-// ---- Made-up pictures ----
-
-/** A card's own pixels, for u and v from 0 to 1: a border, a frame, some art and lines of text. */
-function makeCard(seed, { border = 150 + (seed % 3) * 35 } = {}) {
-  const rnd = random(seed * 97 + 5);
-  const blobs = Array.from({ length: 14 }, () => ({ x: rnd(), y: 0.1 + rnd() * 0.45, r: 0.05 + rnd() * 0.16, l: 30 + rnd() * 200 }));
-  const words = Array.from({ length: 9 }, () => 0.35 + rnd() * 0.5);
-  const paper = 120 + rnd() * 90;
-  return (u, v) => {
-    if (u < 0.045 || u > 0.955 || v < 0.033 || v > 0.967) return border;
-    if (v > 0.11 && v < 0.54 && u > 0.09 && u < 0.91) return blobs.reduce((l, b) => ((u - b.x) ** 2 + ((v - b.y) * 1.4) ** 2 < b.r ** 2 ? b.l : l), paper * 0.7);
-    const row = Math.floor((v - 0.58) / 0.042);
-    if (row >= 0 && row < 9 && (v - 0.58) % 0.042 < 0.018 && u > 0.12 && u < 0.12 + words[row] * 0.8 && (u * 60) % 2 < 1.4) return 40;
-    return paper;
-  };
-}
-
-const TABLES = {
-  plain: (grey) => () => grey,
-  wood: (grey) => (x, y) => grey + 14 * Math.sin(y / 5 + Math.sin(x / 40) * 2) + 6 * Math.sin(y / 1.7),
-  cloth: (grey) => (x, y) => grey + 16 * Math.sin(x * 1.9) * Math.sin(y * 1.9),
-  blotchy: (grey) => (x, y) => grey + 30 * Math.sin(x / 31 + 1) * Math.cos(y / 43) + 18 * Math.sin((x + y) / 17),
-};
-
-/** A grey picture of `card` on a table. tilt in degrees; sleeve: a clear one round it; glare: how bright a patch of it. */
-function scene({ card = null, table = TABLES.plain(70), tilt = 0, size = 0.9, dx = 0, dy = 0, sleeve = false, glare = 0, noise = 3, seed = 1, w = W, h = H, guide = GUIDE }) {
-  const rnd = random(seed * 31 + 7);
-  const cw = guide.w * size;
-  const ch = cw / CARD_ASPECT;
-  const cx = guide.x + guide.w / 2 + dx;
-  const cy = guide.y + guide.h / 2 + dy;
-  const cos = Math.cos((tilt * Math.PI) / 180);
-  const sin = Math.sin((tilt * Math.PI) / 180);
-  const at = (x, y) => {
-    const px = (x - cx) * cos + (y - cy) * sin;
-    const py = -(x - cx) * sin + (y - cy) * cos;
-    const u = px / cw + 0.5;
-    const v = py / ch + 0.5;
-    let l = table(x, y);
-    if (!card) return l;
-    if (sleeve && Math.abs(px) < cw * 0.53 && Math.abs(py) < ch * 0.52) l = l * 0.9 + 18;
-    if (u >= 0 && u <= 1 && v >= 0 && v <= 1) l = card(u, v);
-    else if (px > 0 && u < 1.02 && v > 0.02 && v < 1.02) l *= 0.82; // a bit of shadow
-    if (glare) l += glare * Math.exp(-(((u - 0.3) / 0.16) ** 2) - ((v - 0.35) / 0.2) ** 2);
-    return l;
-  };
-  const gray = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let l = 0;
-      for (const ox of [0.17, 0.5, 0.83]) for (const oy of [0.17, 0.5, 0.83]) l += at(x + ox, y + oy);
-      gray[y * w + x] = Math.max(0, Math.min(255, l / 9 + (rnd() + rnd() - 1) * noise * 1.7));
-    }
-  }
-  const corner = (u, v) => [cx + (u - 0.5) * cw * cos - (v - 0.5) * ch * sin, cy + (u - 0.5) * cw * sin + (v - 0.5) * ch * cos];
-  return { gray, quad: [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)], cw };
-}
-
-/** How far the worst corner is from where it should be, as a share of the card's width. */
-const error = (found, quad, cw) => Math.max(...found.quad.map(([x, y], i) => Math.hypot(x - quad[i][0], y - quad[i][1]))) / cw;
-
-function hitRate(make, n = 24) {
-  let hits = 0;
-  for (let i = 0; i < n; i++) {
-    const rnd = random(i * 13 + 3);
-    const spread = (k) => (rnd() - 0.5) * 2 * k;
-    const { gray, quad, cw } = scene({ seed: i + 1, size: 0.82 + rnd() * 0.16, dx: spread(5), dy: spread(6), tilt: spread(4), ...make(i, rnd) });
-    const found = findCard(gray, W, H, GUIDE);
-    if (found && error(found, quad, cw) < 0.12) hits++;
-  }
-  return hits / n;
-}
-
-describe('findCard', () => {
-  const suites = {
-    'on a plain table': (i, rnd) => ({ card: makeCard(i), table: TABLES.plain(40 + rnd() * 50) }),
-    'tilted up to 8 degrees': (i) => ({ card: makeCard(i), tilt: i % 2 ? 8 : -8 }),
-    'on wood': (i) => ({ card: makeCard(i), table: TABLES.wood(85) }),
-    'on cloth': (i) => ({ card: makeCard(i), table: TABLES.cloth(90) }),
-    'on a blotchy background': (i) => ({ card: makeCard(i), table: TABLES.blotchy(80) }),
-    'in a sleeve': (i) => ({ card: makeCard(i), sleeve: true }),
-    'with glare on it': (i) => ({ card: makeCard(i), glare: 150 }),
-    'with camera noise': (i) => ({ card: makeCard(i), noise: 9 }),
-    'with a white border on a white table': (i) => ({ card: makeCard(i, { border: 238 }), table: TABLES.plain(212) }),
-    'with a dark border on a dark table': (i) => ({ card: makeCard(i, { border: 62 }), table: TABLES.plain(36) }),
-  };
-  it.each(Object.entries(suites))('finds a card %s', (_, make) => {
-    expect(hitRate(make)).toBeGreaterThanOrEqual(0.9);
+describe('places on the screen and in the picture', () => {
+  it('knows which part of the picture is showing', () => {
+    expect(visibleRect(390, 700, 1080, 1920)).toEqual({ x: expect.closeTo(5.14, 1), y: 0, w: expect.closeTo(1069.7, 1), h: 1920 });
+    const area = { x: 0, y: 44, w: 390, h: 400 };
+    const there = behind(area, 390, 700, 1080, 1920);
+    const [topLeft, , bottomRight] = onScreen(quadOf(there), 390, 700, 1080, 1920);
+    expect(topLeft).toEqual([expect.closeTo(0), expect.closeTo(44)]);
+    expect(bottomRight).toEqual([expect.closeTo(390), expect.closeTo(444)]);
   });
 
-  it('sees nothing where there is no card', () => {
-    let alarms = 0;
-    for (let i = 0; i < 20; i++) for (const table of Object.values(TABLES)) if (findCard(scene({ table: table(50 + i * 8), seed: i + 1, noise: 5 }).gray, W, H, GUIDE)) alarms++;
-    expect(alarms).toBe(0);
+  it('looks at all of the picture that shows, and a little more where there is more', () => {
+    expect(inSight(390, 844, 1080, 1920)).toEqual({ x: 43, y: 0, w: 994, h: 1920 });
+    expect(inSight(1000, 500, 1920, 1080)).toEqual({ x: 0, y: 2, w: 1920, h: 1076 });
   });
 
-  it('leaves alone a card that is half out of the frame, or far too small', () => {
-    expect(findCard(scene({ card: makeCard(3), dx: 70 }).gray, W, H, GUIDE)).toBeNull();
-    expect(findCard(scene({ card: makeCard(3), size: 0.35 }).gray, W, H, GUIDE)).toBeNull();
+  it('boxes, pads and measures the turn of a card', () => {
+    const quad = quadOf({ x: 10, y: 20, w: 100, h: 140 });
+    expect(boxOf(quad)).toEqual({ x: 10, y: 20, w: 100, h: 140 });
+    expect(padRect({ x: 10, y: 20, w: 100, h: 140 }, 0.2, 115, 1000)).toEqual({ x: 0, y: 0, w: 115, h: 188 });
+    expect(turnOf(quad)).toBeCloseTo(0);
+    expect(Math.abs(turnOf(flip(quad)))).toBeCloseTo(180);
   });
 
-  it('finds cards of any size in photos, upright or sideways', () => {
-    for (const [w, h, size] of [[180, 320, 1.2], [180, 240, 0.8], [320, 180, 0.7]]) {
-      const gw = Math.min(w, h * CARD_ASPECT) * 0.74;
-      const guide = { x: (w - gw) / 2, y: (h - gw / CARD_ASPECT) / 2, w: gw, h: gw / CARD_ASPECT };
-      const { gray, quad, cw } = scene({ card: makeCard(4), w, h, guide, size, tilt: 3 });
-      const found = findCardInPhoto(gray, w, h);
-      expect(found, `${w} x ${h}`).not.toBeNull();
-      expect(error(found, quad, cw)).toBeLessThan(0.12);
-    }
+  it('leaves out of a photo what it doesn’t know, unless that’s everything', () => {
+    const [known, not] = [{ status: 'check' }, { status: 'none' }];
+    expect(worthTaking([known, not], 'en')).toEqual([known]);
+    expect(worthTaking([not], 'en')).toEqual([not]);
+    expect(worthTaking([known, not], 'ja')).toEqual([known, not]);
   });
 });
 
-describe('looking at pictures', () => {
-  it('fits the guide into any viewfinder, card-shaped and in the middle', () => {
-    for (const [w, h] of [[390, 518], [360, 314], [1000, 580], [320, 120]]) {
-      const g = guideRect(w, h, { share: 0.74, top: 16, bottom: 60 });
-      expect(g.w / g.h).toBeCloseTo(CARD_ASPECT, 5);
-      expect(g.x * 2 + g.w).toBeCloseTo(w, 5);
-      expect(g.w).toBeLessThanOrEqual(w);
-      expect(g.y + g.h).toBeLessThanOrEqual(h - 60 + 0.01);
+// ---- A made-up table with cards on it, and a scanner that knows them ----
+
+const STEP = 70; // ms between pictures
+const vectors = {};
+const vectorOf = (name) => (vectors[name] ??= Array.from({ length: 64 }, (_, i) => (i === Object.keys(vectors).length ? 1 : 0)));
+const at = (x, y, { w = 260, turn = 0 } = {}) => {
+  const [cos, sin] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+  return [[-0.5, -0.7], [0.5, -0.7], [0.5, 0.7], [-0.5, 0.7]].map(([u, v]) => [x + w * (u * cos - v * sin), y + w * (u * sin + v * cos)]);
+};
+const read = (name, { status = 'sure', reason = null, score = 0.95, sharp = 0.8 } = {}) =>
+  status === 'none' ? { status, reason: 'unknown', key: null, best: null, candidates: [], score: 0.3, sharp, vector: vectorOf(name) } : { status, reason, key: name, best: { cardId: name }, candidates: [{ cardId: name }], score, sharp, vector: vectorOf(name) };
+
+/** table: what's on it now: [{ name, quad, ...how it reads }]. at most `most` are read for each picture. */
+function setup({ most = 4, ...how } = {}) {
+  const watcher = createWatcher(how);
+  let t = 1000;
+  const out = [];
+  const look = (table, ms = STEP) => {
+    for (const end = t + ms; t < end; t += STEP) {
+      watcher.look(t, table.map(({ quad, sure = 0.9 }) => ({ quad, sure })), 130);
+      const reads = watcher.next(most).map(({ id, quad }) => {
+        const [x, y] = quadCentre(quad);
+        const card = table.find((c) => Math.hypot(quadCentre(c.quad)[0] - x, quadCentre(c.quad)[1] - y) < 30);
+        return { id, ...read(card.name, card), quad };
+      });
+      out.push(...watcher.heard(t + 30, reads));
+    }
+  };
+  const taken = () => out.splice(0).map((s) => (s.kind === 'card' ? s.known.best.cardId : `${s.kind}: ${s.known?.key ?? '?'}`));
+  return { watcher, look, taken, time: () => t };
+}
+
+describe('the watcher', () => {
+  it('takes a card the first time it sees it, wherever it is and however it’s turned', () => {
+    for (const quad of [at(200, 300), at(800, 1500, { turn: 37 }), at(500, 900, { w: 700, turn: -90 }), at(540, 960, { w: 110 })]) {
+      const s = setup();
+      s.look([{ name: 'a', quad }]);
+      expect(s.taken()).toEqual(['a']);
+      s.look([{ name: 'a', quad }], 5000);
+      expect(s.taken()).toEqual([]);
+      expect(s.watcher.status()).toBe('next');
     }
   });
 
-  it('knows which part of the camera picture is showing', () => {
-    expect(visibleRect(390, 520, 1080, 1920)).toEqual({ x: 0, y: 240, w: 1080, h: 1440 });
-    expect(padRect({ x: 5, y: 5, w: 100, h: 100 }, 0.1, 108, 200)).toEqual({ x: 0, y: 0, w: 108, h: 115 });
+  it('takes five cards on a table at once, each of them once', () => {
+    const s = setup();
+    const table = ['a', 'b', 'c', 'd', 'e'].map((name, i) => ({ name, quad: at(200 + (i % 3) * 330, 400 + Math.floor(i / 3) * 500, { turn: i * 9 - 20 }) }));
+    s.look(table, STEP * 2);
+    expect(s.taken().sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
+    s.look(table, 6000);
+    expect(s.taken()).toEqual([]);
+    expect(s.watcher.marks().map((m) => m.state)).toEqual(Array(5).fill('done'));
+    expect(new Set(s.watcher.marks().map((m) => m.ref)).size).toBe(5);
   });
 
-  it('tells sharp from blurred', () => {
-    const { gray } = scene({ card: makeCard(2) });
-    const soft = new Float32Array(gray.length);
-    for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) {
-      let s = 0;
-      for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) s += gray[(y + j) * W + x + i];
-      soft[y * W + x] = s / 49;
+  it('isn’t confused by a moving phone, or a card that flickers', () => {
+    const s = setup();
+    for (let i = 0; i < 40; i++) {
+      const table = ['a', 'b', 'c'].map((name, n) => ({ name, quad: at(200 + n * 330 + i * 9, 600 + i * 6) }));
+      s.look(i % 5 === 3 ? table.slice(1) : table);
     }
-    expect(sharpness(gray, W, H)).toBeGreaterThan(sharpness(soft, W, H) * 2);
+    expect(s.taken().sort()).toEqual(['a', 'b', 'c']);
   });
 
-  it('recognises the card it just saw, wherever it is and however bright', () => {
-    const a = scene({ card: makeCard(1) });
-    const b = scene({ card: makeCard(1), dx: 8, tilt: 5, size: 0.8, seed: 9 });
-    const c = scene({ card: makeCard(8) });
-    const look = ({ gray, quad }, k = 1) => lookAt(gray.map((l) => l * k), W, H, quad);
-    expect(likeness(look(a), look(b, 0.7))).toBeGreaterThan(0.85);
-    expect(likeness(look(a), look(c))).toBeLessThan(0.55);
+  it('takes the next card as soon as it’s put on top of the last', () => {
+    const s = setup();
+    for (const name of ['a', 'b', 'c', 'd']) s.look([{ name, quad: at(540, 900) }], 700);
+    expect(s.taken()).toEqual(['a', 'b', 'c', 'd']);
   });
 
-  it('spots empty binder pockets', () => {
-    const pocket = { x: 10, y: 10, w: 160, h: 228 };
-    expect(looksEmpty(scene({ table: TABLES.plain(30) }).gray, W, pocket)).toBe(true);
-    expect(looksEmpty(scene({ table: TABLES.plain(235), noise: 4 }).gray, W, pocket)).toBe(true);
-    expect(looksEmpty(scene({ card: makeCard(5), size: 1.2 }).gray, W, pocket)).toBe(false);
+  it('also when it can’t tell what that next card is by itself', () => {
+    const s = setup();
+    s.look([{ name: 'a', quad: at(540, 900) }], 900);
+    s.look([{ name: 'b', status: 'check', reason: 'language', quad: at(540, 900) }], 900);
+    s.look([{ name: 'c', quad: at(540, 900) }], 900);
+    expect(s.taken()).toEqual(['a', 'photo: b', 'c']);
+  });
+
+  it('counts copies: side by side, and one after another in a pile', () => {
+    const side = setup();
+    side.look([{ name: 'a', quad: at(300, 900) }], 1000);
+    side.look([{ name: 'a', quad: at(300, 900) }, { name: 'a', quad: at(800, 900) }], 1500);
+    expect(side.taken()).toEqual(['a', 'a']);
+    const pile = setup();
+    for (const name of ['a', 'b', 'a']) pile.look([{ name, quad: at(540, 900) }], 1600);
+    expect(pile.taken()).toEqual(['a', 'b', 'a']);
+  });
+
+  it('says so, and no more, when the camera comes back to a card', () => {
+    const s = setup();
+    const table = [{ name: 'a', quad: at(300, 900) }, { name: 'b', quad: at(800, 900) }];
+    s.look(table, 500);
+    s.taken();
+    s.look([], 3000);
+    s.look(table, 1000);
+    expect(s.taken().sort()).toEqual(['again: a', 'again: b']);
+    s.look([], 600); // a blink isn't leaving
+    s.look(table, 1000);
+    expect(s.taken()).toEqual([]);
+  });
+
+  it('forgets a card on request, and takes it again', () => {
+    const s = setup();
+    const table = [{ name: 'a', quad: at(300, 900) }, { name: 'b', quad: at(800, 900) }];
+    s.look(table, 500);
+    s.taken();
+    const [{ ref }] = s.watcher.marks();
+    s.watcher.again([ref]);
+    s.look(table, 500);
+    expect(s.taken()).toHaveLength(1);
+  });
+
+  it('asks for help with a card it can’t tell apart, but not over a blurred one', () => {
+    const reprint = { name: 'a', status: 'check', reason: 'reprint', quad: at(540, 900) };
+    const s = setup();
+    s.look([{ ...reprint, sharp: 0.1 }], 1500);
+    expect(s.taken()).toEqual([]);
+    expect(s.watcher.status()).toBe('still');
+    s.look([reprint], 500);
+    expect(s.taken()).toEqual(['photo: a']);
+    s.look([reprint], 5000);
+    expect(s.taken()).toEqual([]);
+  });
+
+  it('gives an unclear card a while, and settles when a better look makes it sure', () => {
+    const s = setup();
+    const unclear = { name: 'a', status: 'check', reason: 'unclear', score: 0.7, quad: at(540, 900) };
+    s.look([unclear], 1000);
+    expect(s.taken()).toEqual([]);
+    s.look([{ name: 'a', quad: at(540, 900) }], 300);
+    expect(s.taken()).toEqual(['a']);
+    const slow = setup();
+    slow.look([unclear], 3000);
+    expect(slow.taken()).toEqual(['photo: a']);
+  });
+
+  it('leaves what isn’t a card we know alone, unless it’s plainly what’s being shown', () => {
+    const s = setup();
+    const coaster = { name: 'x', status: 'none', quad: at(300, 900) };
+    s.look([coaster, { name: 'a', quad: at(800, 900) }], 6000);
+    expect(s.taken()).toEqual(['a']);
+    const alone = setup();
+    alone.look([coaster], 6000);
+    expect(alone.taken()).toEqual(['photo: ?']);
+  });
+
+  it('takes a picture of every card in a language it can’t read', () => {
+    const s = setup({ foreign: () => true });
+    s.look([{ name: 'a', status: 'check', reason: 'language', quad: at(300, 900) }, { name: 'x', status: 'none', quad: at(800, 900) }], 1500);
+    expect(s.taken()).toHaveLength(2);
+    s.look([{ name: 'a', status: 'check', reason: 'language', quad: at(300, 900) }], 1500);
+    expect(s.taken()).toEqual([]);
+  });
+
+  it('waits for the button when told to, then takes all of them', () => {
+    const s = setup({ quiet: () => true });
+    const table = [{ name: 'a', quad: at(300, 900) }, { name: 'b', status: 'check', reason: 'unclear', quad: at(800, 900) }];
+    s.look(table, 4000);
+    expect(s.taken()).toEqual([]);
+    const press = () => s.watcher.takeAll(s.time()).map((x) => `${x.kind}: ${x.known?.key}`).sort();
+    expect(press()).toEqual(['card: a', 'photo: b']);
+    s.look(table, 500);
+    expect(press()).toEqual(['again: a', 'again: b']);
+    expect(s.taken()).toEqual([]);
+  });
+
+  it('says what would help', () => {
+    const { watcher } = setup();
+    watcher.look(0, [], 130);
+    expect(watcher.status()).toBe('search');
+    watcher.look(500, [], 12);
+    expect(watcher.status()).toBe('dark');
+    watcher.look(1000, [{ quad: at(500, 500, { w: 60 }), sure: 0.9 }], 130);
+    expect(watcher.status()).toBe('closer');
+  });
+
+  it('draws the outline where the reader says the edge is, also as the card moves', () => {
+    const watcher = createWatcher();
+    const exact = at(540, 900);
+    const rough = exact.map(([x, y], i) => [x + [9, -7, 5, -8][i], y + [-6, 8, 7, -9][i]]);
+    watcher.look(0, [{ quad: rough, sure: 0.9 }]);
+    const [{ id }] = watcher.next(1);
+    const [shot] = watcher.heard(20, [{ id, ...read('a'), quad: exact }]);
+    shot.quad.forEach((p, i) => p.forEach((n, k) => expect(n).toBeCloseTo(exact[i][k])));
+    const moved = (q) => q.map(([x, y]) => [x + 80, y + 40]);
+    watcher.look(70, [{ quad: moved(rough), sure: 0.9 }]);
+    watcher.marks()[0].quad.forEach((p, i) => p.forEach((n, k) => expect(n).toBeCloseTo(moved(exact)[i][k])));
   });
 });
 
-describe('createAutoCapture', () => {
-  const pictures = new Map();
-  const picture = (name) => {
-    if (!pictures.has(name)) pictures.set(name, name === 'none' ? scene({ seed: 3 }).gray : scene({ card: makeCard(name) }).gray);
-    return pictures.get(name);
-  };
-  const quad = quadOf({ x: GUIDE.x + 6, y: GUIDE.y + 8, w: GUIDE.w * 0.9, h: GUIDE.h * 0.9 });
-
-  /** A camera pointed at things: show(card, ms, { sharp, shift, seen, px, every }) resolves to what happened. */
-  function rig(options) {
-    const auto = createAutoCapture(options);
+describe('the scan loop', () => {
+  function scanner(table, { auto = true, ms = 30 } = {}) {
     let t = 1000;
-    const frame = (card, { sharp = 1, shift = 0, seen = true, px = 500 } = {}) => ({
-      t,
-      gray: picture(card),
-      w: W,
-      h: H,
-      found: card !== 'none' && seen ? { quad: quad.map(([x, y]) => [x + shift, y]) } : null,
-      sharp,
-      cardPx: px,
-      minPx: 300,
-      guide: GUIDE,
-    });
-    return {
-      auto,
-      frame,
-      rest: (ms) => {
-        t += ms;
-        auto.resume(t);
+    const calls = [];
+    const recognizer = {
+      look: async () => {
+        t += 20;
+        return { cards: table().map(({ quad }) => ({ quad, sure: 0.9 })), light: 130 };
       },
-      show(card, ms, { every = 60, ...how } = {}) {
-        const start = t;
-        const shots = [];
-        let last = null;
-        let kept = 0;
-        for (let i = 0; t < start + ms; i++, t += every) {
-          const value = Object.fromEntries(Object.entries(how).map(([k, v]) => [k, typeof v === 'function' ? v(i, t - start) : v]));
-          last = auto.step(frame(card, value));
-          if (last.keep) kept++;
-          if (last.capture) shots.push({ at: t - start, kept });
-        }
-        return { shots, status: last.status };
+      read: async (quads) => {
+        t += ms * quads.length;
+        calls.push(quads.length);
+        return quads.map((quad) => ({ ...read(table().find((c) => c.quad === quad || quadCentre(c.quad)[0] === quadCentre(quad)[0]).name), quad }));
       },
     };
+    const loop = createScanLoop({ recognizer, settings: () => ({ auto, foreign: false }), now: () => t });
+    return { loop, calls, wait: (n) => (t += n) };
   }
+  const table = ['a', 'b', 'c', 'd', 'e'].map((name, i) => ({ name, quad: at(150 + i * 300, 900) }));
 
-  it.each([55, 110, 160])('takes a steady, sharp card within a third of a second, looking every %i ms', (every) => {
-    const { shots } = rig().show(1, 2000, { every });
-    expect(shots).toHaveLength(1);
-    expect(shots[0].at).toBeLessThanOrEqual(every === 160 ? 320 : 250);
-    expect(shots[0].kept).toBeGreaterThan(0);
+  it('gets through a table in a few pictures, showing outlines at once', async () => {
+    const s = scanner(() => table);
+    const seen = [];
+    const names = [];
+    for (let i = 0; i < 4; i++) {
+      const { shots } = await s.loop.step({}, {}, (marks) => seen.push(marks.length));
+      names.push(...shots.map((x) => x.known.best.cardId));
+    }
+    expect(seen[0]).toBe(5);
+    expect(names.sort()).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 
-  it('doesn’t stall while the focus hunts or the light flickers', () => {
-    const hunting = (i) => 0.5 + 0.45 * Math.sin(i * 0.9);
-    const { shots } = rig().show(1, 2000, { sharp: hunting });
-    expect(shots).toHaveLength(1);
-    expect(shots[0].at).toBeLessThanOrEqual(450);
+  it('reads fewer at a time on a slow phone, so the outlines keep up', async () => {
+    const s = scanner(() => table, { ms: 400 });
+    for (let i = 0; i < 8; i++) await s.loop.step({}, {}, () => {});
+    expect(s.calls.slice(2).every((n) => n === 1)).toBe(true);
   });
 
-  it('doesn’t stall when the outline comes and goes, or a hand trembles', () => {
-    expect(rig().show(1, 2000, { seen: (i) => i % 3 !== 2 }).shots[0].at).toBeLessThanOrEqual(400);
-    expect(rig().show(1, 2000, { shift: (i) => Math.sin(i * 1.7) * 3 }).shots[0].at).toBeLessThanOrEqual(300);
-    expect(rig().show(1, 2000, { shift: (i) => Math.sin(i * 1.7) * 6 }).shots[0].at).toBeLessThanOrEqual(400);
+  it('reads and takes everything in view when the button is pressed', async () => {
+    const s = scanner(() => table, { auto: false });
+    expect((await s.loop.step({}, {}, () => {})).shots).toEqual([]);
+    s.loop.press();
+    const { shots, pressed } = await s.loop.step({}, {}, () => {});
+    expect(pressed).toBe(true);
+    expect(shots.map((x) => x.kind)).toEqual(Array(5).fill('card'));
+    expect((await s.loop.step({}, {}, () => {})).shots).toEqual([]);
   });
 
-  it('settles for a soft picture rather than never taking one', () => {
-    expect(rig().show(1, 3000, { sharp: 0.3 }).shots[0].at).toBeLessThanOrEqual(700);
-    expect(rig().show(1, 3000, { sharp: 0.05 }).shots[0].at).toBeLessThanOrEqual(1400);
-  });
-
-  it('waits for a card that’s moving, or too far away', () => {
-    expect(rig().show(1, 2000, { shift: (i) => (i % 2) * 20 }).shots).toHaveLength(0);
-    const far = rig().show(1, 2000, { px: 200 });
-    expect(far.shots).toHaveLength(0);
-    expect(far.status).toBe('closer');
-  });
-
-  it.each([55, 160])('waits for a card sliding steadily across the frame, looking every %i ms', (every) => {
-    expect(rig().show(1, 2000, { every, shift: (i, ms) => ms * 0.06 }).shots).toHaveLength(0);
-  });
-
-  it('starts again for a card swapped in where the last one lay, and takes the new one', () => {
-    const r = rig();
-    const soft = r.show(1, 420, { sharp: 0.3 });
-    expect(soft.shots).toHaveLength(0);
-    const swapped = r.show(8, 1500);
-    expect(swapped.shots).toHaveLength(1);
-    expect(swapped.shots[0].at).toBeGreaterThanOrEqual(100); // held still for itself, not on the last card's time
-  });
-
-  it('takes a card once, however long it stays and wherever it drifts', () => {
-    const r = rig();
-    expect(r.show(1, 10_000, { shift: (i) => Math.sin(i / 12) * 14 }).shots).toHaveLength(1);
-    expect(r.show(1, 3000, { seen: (i) => i % 9 > 3 }).shots).toHaveLength(0);
-    expect(r.show(1, 500).status).toBe('next');
-  });
-
-  it('takes the next card as soon as it replaces the last', () => {
-    const r = rig();
-    r.show(1, 800);
-    const { shots } = r.show(8, 2000);
-    expect(shots).toHaveLength(1);
-    expect(shots[0].at).toBeLessThanOrEqual(700);
-  });
-
-  it('takes a second copy once the first has been taken away', () => {
-    const r = rig();
-    r.show(1, 800);
-    r.show('none', 400);
-    expect(r.show(1, 400).shots).toHaveLength(0); // a wobble, not a second copy
-    r.show('none', 1400);
-    expect(r.show(1, 1500).shots).toHaveLength(1);
-  });
-
-  it('doesn’t take the same card again after a break, but does on request', () => {
-    const r = rig();
-    r.show(1, 800);
-    r.rest(60_000);
-    expect(r.show(1, 2000).shots).toHaveLength(0);
-    r.auto.again();
-    expect(r.show(1, 1000).shots).toHaveLength(1);
-  });
-
-  it('doesn’t repeat a picture taken with the shutter', () => {
-    const r = rig();
-    r.auto.taken(r.frame(1));
-    expect(r.show(1, 2000).shots).toHaveLength(0);
-  });
-
-  it('suggests the shutter after four seconds without a picture', () => {
-    expect(rig().show('none', 3500).status).toBe('search');
-    expect(rig().show('none', 4500).status).toBe('tap');
-    expect(rig().show(1, 4500, { shift: (i) => (i % 2) * 20 }).status).toBe('tap');
+  it('rests more when there’s been nothing to see for a while', async () => {
+    let cards = table;
+    const s = scanner(() => cards);
+    await s.loop.step({}, {}, () => {});
+    expect(s.loop.rest(100)).toBe(25);
+    cards = [];
+    for (let i = 0; i < 3; i++) {
+      await s.loop.step({}, {}, () => {});
+      s.wait(5000);
+    }
+    expect(s.loop.rest(100)).toBe(250);
   });
 });

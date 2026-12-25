@@ -2,7 +2,7 @@
   "expo": {
     "name": "Poke Fire",
     "slug": "poke-fire",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "pokefire",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
@@ -11,7 +11,8 @@
       "bundleIdentifier": "com.pokefire.app",
       "supportsTablet": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "Poke Fire uses the camera to scan your trading cards. A photo may be sent to our server to identify the card."
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
@@ -118,14 +119,6 @@
     },
     "plugins": [
       [
-        "expo-camera",
-        {
-          "cameraPermission": "Poke Fire uses the camera to scan your trading cards. A photo may be sent to our server to identify the card.",
-          "microphonePermission": false,
-          "recordAudioAndroid": false
-        }
-      ],
-      [
         "expo-image-picker",
         {
           "photosPermission": "Poke Fire uses photos you choose to identify your trading cards.",
@@ -143,7 +136,8 @@
       ],
       "expo-font",
       "expo-sqlite",
-      "onnxruntime-react-native"
+      "onnxruntime-react-native",
+      "expo-asset"
     ],
     "extra": {
       "eas": {

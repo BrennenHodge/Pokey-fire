@@ -19,6 +19,8 @@ const MAX_IMAGES = 1500;
 const MAX_CARDS = 500;
 const LEGAL = ['/legal/privacy.html', '/legal/terms.html', '/legal/about.html', '/legal/legal.css'];
 const CATALOGUE = '/data/catalogue-en.json';
+// The scanner no longer uses these on the web. They're megabytes, so they don't stay.
+const RETIRED = ['corners.onnx', 'embed.onnx', 'text.onnx', 'vectors.bin', 'wording.bin'].map((name) => `/scan/${name}`);
 
 // ---- The app page and its scripts ----
 
@@ -246,6 +248,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     Promise.all([
       caches.keys().then((keys) => Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k)))),
+      caches.open(DATA).then((cache) => Promise.all(RETIRED.map((path) => cache.delete(path, { ignoreSearch: true })))),
       // Starts fetching a page while this worker wakes up.
       self.registration?.navigationPreload?.enable().catch(() => {}),
     ]).then(() => self.clients.claim()),

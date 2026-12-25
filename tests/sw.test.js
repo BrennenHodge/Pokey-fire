@@ -20,7 +20,11 @@ function fakeCaches(site) {
         map.delete(absolute(r));
         map.set(absolute(r), new Response(await response.arrayBuffer(), { status: response.status, headers: response.headers }));
       },
-      delete: async (r) => map.delete(absolute(r)),
+      delete: async (r, { ignoreSearch } = {}) => {
+        const gone = [...map.keys()].filter((url) => (ignoreSearch ? url.split('?')[0] : url) === absolute(r));
+        gone.forEach((url) => map.delete(url));
+        return gone.length > 0;
+      },
       keys: async () => [...map.keys()].map((url) => ({ url })),
       add: async (path) => cache.put(path, await site.fetch(path)),
       addAll: async (paths) => {
@@ -130,6 +134,13 @@ describe('installing', () => {
     for (const name of ['shell-v4', 'static-v4', 'card-images-v4', 'data-v1']) await caches.open(name);
     await worker.emit('activate');
     expect([...caches.stores.keys()].sort()).toEqual(['card-images-v4', 'data-v1', 'shell-v6', 'static-v5']);
+  });
+
+  it('lets go of the old scanner’s files, and nothing else', async () => {
+    const data = await caches.open('data-v1');
+    for (const file of ['/scan/embed.onnx?v=1', '/scan/vectors.bin?v=1', '/scan/read.onnx?v=1', '/data/catalogue-en.json']) await data.put(file, new Response('x'));
+    await worker.emit('activate');
+    expect(cached('data-v1')).toEqual(['/scan/read.onnx?v=1', '/data/catalogue-en.json']);
   });
 });
 

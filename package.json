@@ -1,6 +1,6 @@
 {
   "name": "pokey-fire",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "main": "expo/AppEntry",
   "scripts": {
@@ -21,7 +21,7 @@
     "@react-native-async-storage/async-storage": "2.2.0",
     "@simplewebauthn/browser": "^14.0.0",
     "expo": "~54.0.0",
-    "expo-camera": "~17.0.10",
+    "expo-asset": "~12.0.14",
     "expo-clipboard": "~8.0.8",
     "expo-constants": "~18.0.14",
     "expo-document-picker": "~14.0.8",
@@ -35,23 +35,36 @@
     "expo-sqlite": "~16.0.10",
     "expo-status-bar": "~3.0.9",
     "expo-system-ui": "~6.0.9",
-    "jpeg-js": "^0.4.4",
     "onnxruntime-react-native": "~1.24.3",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-native": "0.81.5",
+    "react-native-nitro-image": "0.15.0",
+    "react-native-nitro-modules": "0.35.9",
     "react-native-purchases": "~11.1.1",
     "react-native-safe-area-context": "~5.6.0",
-    "react-native-web": "^0.21.0"
+    "react-native-vision-camera": "5.0.11",
+    "react-native-vision-camera-worklets": "5.0.11",
+    "react-native-web": "^0.21.0",
+    "react-native-worklets": "0.8.3"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
+    "@react-native/metro-config": "0.81.5",
     "@types/react": "~19.1.10",
     "fake-indexeddb": "^6.2.9",
+    "jpeg-js": "^0.4.4",
     "onnxruntime-web": "^1.31.1",
     "patch-package": "^8.0.1",
     "typescript": "~5.9.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.156.1"
+  },
+  "expo": {
+    "install": {
+      "exclude": [
+        "react-native-worklets"
+      ]
+    }
   }
 }

@@ -1,5 +1,5 @@
-"""What the app does with a crop, in Python. public/scan/pipeline.js is the same thing in JavaScript; keep them in step
-(tests/recognizer.test.js and browser/parity.mjs compare them)."""
+"""How a card is cut out of a picture for the networks, in Python: for making the references and for evaluate.py.
+live.py does the same thing inside read.onnx, which is what the apps run; keep them in step (evaluate_live.py tells)."""
 import cv2
 import numpy as np
 

@@ -35,7 +35,7 @@ export default function Controls({ ready, torch, onShutter, onTorch, onPhotos, o
       <View style={s.side}>
         <Round icon="images-outline" label="Scan from photos" onPress={onPhotos} />
       </View>
-      <Pressable role="button" aria-label="Take a picture" disabled={!ready} onPress={onShutter} style={[s.ring, !ready && s.off]}>
+      <Pressable role="button" aria-label="Scan what’s in view" disabled={!ready} onPress={onShutter} style={[s.ring, !ready && s.off]}>
         {({ pressed }) => <View style={[s.dot, pressed && s.dotPressed]} />}
       </Pressable>
       <View style={[s.side, { justifyContent: 'flex-end' }]}>

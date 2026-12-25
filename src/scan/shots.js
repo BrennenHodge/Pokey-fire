@@ -1,61 +1,85 @@
-// Turns a photo into pictures of the cards in it. (shots.web.js is the browser's version and says what a shot is.)
+// Turns what the camera sees, or a photo, into pictures of the cards in it. (shots.web.js is the browser's version and says
+// what a shot is.)
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
-import { decode } from 'jpeg-js';
-import { looksEmpty, padRect } from './analyze';
-import { findCard, findCardInPhoto, toGray } from './findCard';
+import { place, quadCentre, quadHeight, quadWidth, toCamera } from '../../public/scan/pipeline';
+import { boxOf, padRect, quadOf, turnOf } from './frame';
+import { discard, openPhoto, saveFrame } from './nativePicture';
+import { recognizer } from './recognizer';
+import { worthTaking } from './worthTaking';
 
 const CARD_W = 800;
 const THUMB_W = 120;
-const LOOK_W = 180;
 const PAD = 0.1;
+const MAX_PHOTO = 2400; // a photo may have a whole page of cards in it
 
-async function render(source, rect, width, compress) {
+async function render(source, steps, width, compress) {
   const ctx = ImageManipulator.manipulate(source);
-  ctx.crop({ originX: rect.x, originY: rect.y, width: rect.w, height: rect.h });
-  if (rect.w > width) ctx.resize({ width });
+  steps(ctx);
+  ctx.resize({ width });
   const image = await ctx.renderAsync();
-  const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress, base64: true });
+  const { base64 } = await image.saveAsync({ format: SaveFormat.JPEG, compress, base64: true });
   image.release?.();
   ctx.release?.();
-  return saved.base64;
+  return `data:image/jpeg;base64,${base64}`;
 }
 
-/** Part of a photo, shrunk, as grey pixels; k: photo pixels to one of them. */
-export async function grayOf(source, rect, width = LOOK_W) {
-  const bytes = Uint8Array.from(atob(await render(source, rect, width, 0.92)), (ch) => ch.charCodeAt(0));
-  const { data, width: w, height: h } = decode(bytes, { useTArray: true });
-  return { gray: toGray(data, w, h), w, h, k: rect.w / w };
+/** How to cut the card at `quad` out of a picture, upright and with a tenth added all round. */
+function cutting(quad, { width, height }) {
+  const box = padRect(boxOf(quad), PAD, width, height);
+  const turn = Math.round(turnOf(quad));
+  const angle = (-turn * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  // Turning a picture makes it bigger, so that its corners still fit.
+  const whole = { w: Math.floor(Math.abs(box.w * cos) + Math.abs(box.h * sin)), h: Math.floor(Math.abs(box.w * sin) + Math.abs(box.h * cos)) };
+  const [x, y] = quadCentre(quad);
+  const [dx, dy] = [x - box.x - box.w / 2, y - box.y - box.h / 2];
+  const [w, h] = [quadWidth(quad) * (1 + 2 * PAD), quadHeight(quad) * (1 + 2 * PAD)];
+  const card = padRect({ x: whole.w / 2 + dx * cos - dy * sin - w / 2, y: whole.h / 2 + dx * sin + dy * cos - h / 2, w, h }, 0, whole.w, whole.h);
+  return {
+    width: Math.min(CARD_W, card.w),
+    steps(ctx) {
+      ctx.crop({ originX: box.x, originY: box.y, width: box.w, height: box.h });
+      if (turn) ctx.rotate(-turn);
+      ctx.crop({ originX: card.x, originY: card.y, width: card.w, height: card.h });
+    },
+  };
 }
 
-/** A shot of the card in `box` of a photo of the given size. */
-export async function shotOfBox(source, box, width, height) {
-  const rect = padRect(box, PAD, width, height);
-  const [image, thumb] = [await render(source, rect, CARD_W, 0.85), await render(source, rect, THUMB_W, 0.7)];
-  return { image: `data:image/jpeg;base64,${image}`, thumb: `data:image/jpeg;base64,${thumb}` };
-}
-
-/** Cuts a binder page (3 x 3 pockets filling `page`) into shots, leaving out empty pockets. */
-export async function cutPage(source, width, height, page) {
-  const shots = [];
-  const cell = { w: page.w / 3, h: page.h / 3 };
-  for (let i = 0; i < 9; i++) {
-    const pocket = { x: page.x + (i % 3) * cell.w, y: page.y + Math.floor(i / 3) * cell.h, ...cell };
-    const around = padRect(pocket, 0.08, width, height);
-    const { gray, w, h, k } = await grayOf(source, around);
-    const inside = { x: (pocket.x - around.x) / k, y: (pocket.y - around.y) / k, w: pocket.w / k, h: pocket.h / k };
-    if (looksEmpty(gray, w, inside)) continue;
-    const guide = { x: inside.x + inside.w * 0.04, y: inside.y + inside.h * 0.04, w: inside.w * 0.92, h: inside.h * 0.92 };
-    const found = findCard(gray, w, h, guide);
-    const b = found?.box ?? guide;
-    shots.push({ ...(await shotOfBox(source, { x: around.x + b.x * k, y: around.y + b.y * k, w: b.w * k, h: b.h * k }, width, height)), pocket: !found });
-  }
+/** Shots of the cards at `quads` of a picture being saved. It's thrown away once they're cut. */
+function shotsOf(saving, quads) {
+  const done = [];
+  const shots = quads.map((quad) => {
+    const thumb = saving.then((picture) => {
+      const { steps } = cutting(quad, picture);
+      return render(picture.uri, steps, THUMB_W, 0.7);
+    });
+    const image = thumb
+      .catch(() => {})
+      .then(() => saving)
+      .then((picture) => {
+        const { steps, width } = cutting(quad, picture);
+        return render(picture.uri, steps, width, 0.85);
+      });
+    image.catch(() => {}); // it may never be asked for
+    done.push(image);
+    return { image, thumb };
+  });
+  Promise.allSettled(done).then(() => saving.then(discard, () => {}));
   return shots;
 }
 
-export async function shotsFromPhoto({ uri, width, height }, { binder }) {
-  const all = { x: 0, y: 0, w: width, h: height };
-  if (binder) return cutPage(uri, width, height, all);
-  const { gray, w, h, k } = await grayOf(uri, all, width > height ? Math.round((LOOK_W * width) / height) : LOOK_W);
-  const b = findCardInPhoto(gray, w, h)?.box;
-  return [await shotOfBox(uri, b ? { x: b.x * k, y: b.y * k, w: b.w * k, h: b.h * k } : all, width, height)];
+/** Shots of the cards at `quads` (places in the upright picture) of a camera frame, which can go once this returns. */
+export function shotsOfFrame(frame, quads) {
+  const there = toCamera(frame);
+  return shotsOf(saveFrame(frame), quads.map((quad) => quad.map((p) => place(there, p))));
+}
+
+export async function shotsFromPhoto(asset, { lang }) {
+  const photo = await openPhoto(asset, MAX_PHOTO);
+  const cards = recognizer.ready ? worthTaking(await photo.frame().then(recognizer.readPhoto).catch(() => []), lang) : [];
+  const { width: w, height: h } = photo;
+  const all = quadOf({ x: w * 0.08, y: h * 0.08, w: w * 0.84, h: h * 0.84 });
+  const shots = shotsOf(Promise.resolve(photo), cards.length ? cards.map((card) => card.quad) : [all]);
+  await Promise.all(shots.map((shot) => shot.image));
+  return shots.map((shot, i) => ({ ...shot, known: cards[i] }));
 }

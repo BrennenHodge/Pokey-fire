@@ -1,5 +1,5 @@
-// Step 9. Try the shipped files in a real browser: load time, speed (also slowed down like a phone), memory, accuracy on
-// the fake photos through the real worker, and agreement with Python.
+// Step 9. Try the shipped files in a real browser: load time, speed (also slowed down like a phone), memory, and accuracy on
+// the fake photos through the real worker.
 //
 //   node browser.mjs <work folder> <folder with node_modules/playwright> [number of photos]
 import fs from 'node:fs';
@@ -111,34 +111,5 @@ const { usedSize } = await client.send('Runtime.getHeapUsage');
 const wasm = await page.evaluate(async () => (await performance.measureUserAgentSpecificMemory?.().catch(() => null))?.bytes ?? null);
 console.log(`JavaScript heap ${Math.round(usedSize / 1e6)} MB`, wasm ? `all memory ${Math.round(wasm / 1e6)} MB` : '');
 
-// Agreement with Python: parity.py wrote each photo's corners and vector.
-const parity = path.join(work, 'parity.json');
-if (fs.existsSync(parity)) {
-  const same = await page.evaluate(async (list) => {
-    const ort = await import('/scan/ort.wasm.bundle.min.mjs');
-    const p = await import('/scan/pipeline.js');
-    const info = await (await fetch('/scan/version.json')).json();
-    const open = async (n) => ort.InferenceSession.create(new Uint8Array(await (await fetch(`/scan/${n}`)).arrayBuffer()));
-    const [corners, embed, text] = [await open('corners.onnx'), await open('embed.onnx'), await open('text.onnx')];
-    const go = async (s, d, w, h) => s.run({ image: new ort.Tensor('float32', d, [1, 3, h, w]) });
-    const out = [];
-    for (const { file, vector, wording } of list) {
-      const img = await createImageBitmap(await (await fetch(`/photos/${file}`)).blob());
-      const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
-      ctx.drawImage(img, 0, 0);
-      const levels = p.pyramid(ctx.getImageData(0, 0, img.width, img.height));
-      const { corner: c, card, text: t, margin } = info;
-      const m = p.wholeMatrix(levels[0], c.w, c.h);
-      const quad = p.quadInPicture((await go(corners, p.wholeInput(levels, m, c.w, c.h), c.w, c.h)).corners.data, m, c.w, c.h);
-      const v = (await go(embed, p.sample(levels, p.cardMatrix(quad, card.w, card.h, margin), card.w, card.h), card.w, card.h)).vector.data;
-      const rows = t.rows.reduce((n, [a, b]) => n + b - a, 0);
-      const e = (await go(text, p.textStrips(levels, quad, t, margin), t.w, rows)).wording.data;
-      const dot = (x, y) => x.reduce((sum, value, i) => sum + value * y[i], 0);
-      out.push([dot(v, vector), dot(e, wording)]);
-    }
-    return out;
-  }, JSON.parse(fs.readFileSync(parity)));
-  console.log(`agreement with Python on ${same.length} photos: lowest cosine, picture ${Math.min(...same.map((x) => x[0])).toFixed(4)}, wording ${Math.min(...same.map((x) => x[1])).toFixed(4)}`);
-}
 await browser.close();
 server.close();

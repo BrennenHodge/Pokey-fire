@@ -1,11 +1,12 @@
-// On-device card recognition. The work happens in a web worker (public/scan/worker.js), so the camera never stutters.
-// load() and identify() reject when anything goes wrong; the caller then sends the photo to the server instead.
+// On-device card recognition: finding every card the camera sees, and telling which they are. The work happens in a web worker (public/scan/worker.js), so the camera never stutters.
+// Everything here rejects when anything goes wrong; the caller then sends a photo to the server instead.
 
 import versions from '../assetVersions';
 
 // The version makes every deploy a new address: nobody runs yesterday's scanner from a cache.
 const WORKER_URL = `/scan/worker.js?v=${versions.scan}`;
-const MAX_SIDE = 1280; // plenty for recognition, and keeps memory down on uploads straight from a phone's gallery
+const MAX_SIDE = 1280; // plenty for one card, and keeps memory down on uploads straight from a phone's gallery
+const MAX_PHOTO = 2400; // a photo may have a whole page of cards in it
 const IDENTIFY_MS = 10000;
 const LOAD_MS = 45000; // with nothing more of the download arriving
 
@@ -90,12 +91,12 @@ async function decode(source) {
   return img;
 }
 
-async function pixels(source) {
+async function pixels(source, longest = MAX_SIDE) {
   const picture = await decode(source);
   const w = picture.naturalWidth || picture.width;
   const h = picture.naturalHeight || picture.height;
   if (!w || !h) throw new Error('That picture could not be read.');
-  const k = Math.min(1, MAX_SIDE / Math.max(w, h));
+  const k = Math.min(1, longest / Math.max(w, h));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * k));
   canvas.height = Math.max(1, Math.round(h * k));
@@ -103,17 +104,24 @@ async function pixels(source) {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
   const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  return { data, width, height };
+  canvas.width = 0; // Safari is slow to give a canvas's memory back by itself
+  return { data, width, height, k };
 }
+
+/** Whether the worker can read a picture's pixels, which is quicker than doing it here. */
+const readsThere = () => typeof OffscreenCanvas === 'function' && typeof createImageBitmap === 'function' && Boolean(new OffscreenCanvas(1, 1).getContext('2d'));
+let there = null;
 
 export const recognizer = {
   supported: isSupported(),
+  /** How much it has to download before it works, in MB. */
+  download: 16,
 
   get ready() {
     return ready;
   },
 
-  /** Download and warm up the models (about 12 MB the first time). Safe to call repeatedly. onProgress gets 0..1. */
+  /** Download and warm up the models. Safe to call repeatedly. onProgress gets 0..1. */
   async load({ onProgress } = {}) {
     if (!recognizer.supported) throw new Error('This browser can’t recognise cards itself.');
     if (onProgress) listeners.add(onProgress);
@@ -137,6 +145,27 @@ export const recognizer = {
   unload: () => stop('Card recognition was turned off.'),
 
   /**
+   * Where the cards are in the camera's picture (a canvas): { cards: [{ quad, sure }], light: 0..255 }, in its pixels.
+   * view: { x, y, w, h }, the part of it on the screen.
+   */
+  async look(canvas, view) {
+    there ??= readsThere();
+    const image = there ? await createImageBitmap(canvas) : canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    return ask({ type: 'look', image, view }, [there ? image : image.data.buffer], IDENTIFY_MS);
+  },
+
+  /** Which cards those are, in the picture look() was given last: for each quad, a verdict (see identify), quad, score, sharp and vector. */
+  read: (quads) => ask({ type: 'read', quads }, [], IDENTIFY_MS),
+
+  /** Every card in a photo (as for identify): [{ quad (in the photo's pixels), ...as read() }] */
+  async readPhoto(source) {
+    await recognizer.load();
+    const { k, ...image } = await pixels(source, MAX_PHOTO);
+    const cards = await ask({ type: 'photo', image }, [image.data.buffer], IDENTIFY_MS * 2);
+    return cards.map((card) => ({ ...card, quad: card.quad.map(([x, y]) => [x / k, y / k]) }));
+  },
+
+  /**
    * Recognise the card in a cropped photo (canvas, ImageBitmap, image or data URL). Resolves with
    *   status      'sure' (it is this card), 'check' (probably one of the candidates) or 'none' (no idea)
    *   reason      null, or why it isn't sure: 'reprint' (an identical-looking card exists), 'language' (may not be
@@ -147,7 +176,7 @@ export const recognizer = {
   async identify(source) {
     await recognizer.load();
     const t0 = performance.now();
-    const image = await pixels(source);
+    const { k: _k, ...image } = await pixels(source);
     const result = await ask({ type: 'identify', image }, [image.data.buffer], IDENTIFY_MS);
     return { ...result, ms: Math.round(performance.now() - t0) };
   },

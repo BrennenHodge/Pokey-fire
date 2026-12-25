@@ -108,7 +108,8 @@ export const api = {
   /** -> { results: [Brief], total } */
   search: (q, { lang, offset, ...options } = {}) =>
     request(`/api/search?q=${seg(q)}${lang ? `&lang=${seg(lang)}` : ''}${offset ? `&offset=${offset}` : ''}`, options),
-  card: (id, options) => request(`/api/cards/${seg(id)}`, options).then((b) => b.card),
+  /** quick: without the illustrator, HP and types, which take most of the time */
+  card: (id, { quick, ...options } = {}) => request(`/api/cards/${seg(id)}${quick ? '?quick=1' : ''}`, options).then((b) => b.card),
   /** Up to 100 card ids -> { prices: { [id]: { variants } }, missing: [id] } */
   prices: (ids, options) => post('/api/cards/prices', { ids }, options),
   /** -> { points: [[date, price]], source } */

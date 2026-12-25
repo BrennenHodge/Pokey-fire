@@ -33,14 +33,14 @@ const dayOf = (now) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-/** How many more pictures the camera may take by itself today. `used` is the 'autoScans' setting: { day, n }. */
+/** How many more cards the camera may take by itself today. `used` is the 'autoScans' setting: { day, n }. */
 export function autoScansLeft(used, billing, now = Date.now()) {
   if (canUse('autoScan', billing)) return Infinity;
   return Math.max(0, FREE.autoScans - (used?.day === dayOf(now) ? used.n : 0));
 }
 
-/** The 'autoScans' setting after one more picture taken automatically. */
-export function countAutoScan(used, now = Date.now()) {
+/** The 'autoScans' setting after `more` cards taken automatically. */
+export function countAutoScan(used, now = Date.now(), more = 1) {
   const day = dayOf(now);
-  return { day, n: (used?.day === day ? used.n : 0) + 1 };
+  return { day, n: (used?.day === day ? used.n : 0) + more };
 }

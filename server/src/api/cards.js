@@ -14,11 +14,11 @@ const SHORT_CACHE = { 'cache-control': 'public, max-age=300' };
 const notFound = () => new HttpError(404, 'Card not found.', 'not-found');
 const isId = (id) => typeof id === 'string' && CARD_ID.test(id);
 
-async function cardOr404({ services, ip }, id) {
+async function cardOr404({ services, ip }, id, { quick = false } = {}) {
   if (!isId(id)) throw notFound();
   let card;
   try {
-    card = await getCard(services, id, { visitor: ip });
+    card = await getCard(services, id, { quick, visitor: ip });
   } catch (err) {
     console.error('card lookup failed', err);
     throw new HttpError(502, 'Card lookup is unavailable right now. Please try again.', 'lookup-failed');
@@ -60,7 +60,7 @@ const limited = (handler) => async (context) => {
 
 export const routes = [
   { method: 'GET', path: '/api/search', handler: limited(searchCards) },
-  { method: 'GET', path: '/api/cards/:id', handler: limited(async (context) => [200, { card: await cardOr404(context, context.params.id) }, SHORT_CACHE]) },
+  { method: 'GET', path: '/api/cards/:id', handler: limited(async (context) => [200, { card: await cardOr404(context, context.params.id, { quick: context.query.get('quick') === '1' }) }, SHORT_CACHE]) },
   { method: 'POST', path: '/api/cards/prices', handler: limited(prices) },
   { method: 'GET', path: '/api/cards/:id/history', handler: limited(history) },
 ];

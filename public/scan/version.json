@@ -69,6 +69,22 @@
    "name": "cards.json",
    "size": 250717,
    "version": "9122becc30"
+  },
+  "read": {
+   "name": "read.onnx",
+   "size": 9468342,
+   "version": "436f79d5aa"
+  },
+  "find": {
+   "name": "find.onnx",
+   "size": 970470,
+   "version": "83cbb2d345"
   }
- }
+ },
+ "live": {
+  "stride": 8,
+  "unit": 64,
+  "top": 60
+ },
+ "made": "2026-12-25T18:12:04Z"
 }

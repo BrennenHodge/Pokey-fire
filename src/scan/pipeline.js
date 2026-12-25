@@ -2,7 +2,7 @@
 // Knows nothing about screens or cameras (session.js connects it to the app), so it can be tested.
 //
 // An entry is one card in the tray:
-//   { id, scans, thumb, status, at, card, variant (key), itemId, copies, choice, busy, matches, reading, reason, queueId }
+//   { id, scans, marks, thumb, status, at, card, variant (key), itemId, copies, choice, busy, matches, reading, reason, queueId }
 //   status 'working'  being identified
 //          'saved'    in the collection, as part of the item `itemId`
 //          'looked'   only looked up, because adding is off
@@ -12,6 +12,7 @@
 //          'unsaved'  identified, but the device wouldn't save it
 //   choice: its printings differ in price and nobody has said which it is. busy: being changed to another card.
 //   scans: names for the pictures it's from, which it keeps whatever becomes of it.
+//   marks: what the live camera calls the cards it's from (`ref` in live.js), so that it can say what they are on the picture.
 // Photos the server is asked about, that are waiting, or that need the owner are also in scanQueue, so they survive
 // closing the app.
 import { defaultVariant, needsChoice } from '../../shared/variants.js';
@@ -53,7 +54,7 @@ function stack(entries, keep) {
       out.push(entry);
     } else {
       const other = out[place];
-      out[place] = { ...(other.id === keep ? other : entry), at: other.at, copies: other.copies + entry.copies, scans: [...other.scans, ...entry.scans] };
+      out[place] = { ...(other.id === keep ? other : entry), at: other.at, copies: other.copies + entry.copies, scans: [...other.scans, ...entry.scans], marks: [...new Set([...(other.marks ?? []), ...(entry.marks ?? [])])] };
     }
   }
   return out;
@@ -193,7 +194,7 @@ export function createPipeline({ recognizer, api, collection, scanQueue, options
   /** The full card with its prices; without a connection, what the catalogue on this device knows. Null if neither has it. */
   async function lookUp(cardId) {
     try {
-      return await api.card(cardId, { timeout: CARD_MS });
+      return await api.card(cardId, { quick: true, timeout: CARD_MS });
     } catch {
       return briefById(cardId).catch(() => null);
     }
@@ -221,46 +222,42 @@ export function createPipeline({ recognizer, api, collection, scanQueue, options
     }
   }
 
-  /** pocket: it may be an empty binder pocket. again: it's been tried before, so it's in the queue, and ours alone. */
-  async function workOut(id, photo, { lang, pocket = false, again = false }) {
-    const image = await photo;
-    const local = await recognise(image, lang);
+  /** known: what this device has already made of it. again: it's been tried before, so it's in the queue, and ours alone. */
+  async function workOut(id, photo, { lang, known, again = false }) {
+    // The picture isn't needed for a card that's known already, and may not be ready.
+    const local = known && lang === 'en' ? known : await recognise(await photo, lang);
     if (!open(id)) return;
-    if (pocket && local?.status === 'none') {
-      await dismiss(id);
-      return;
-    }
     if (local?.status === 'sure') {
       const card = await lookUp(local.best.cardId);
       if (card) {
-        await conclude(id, image, lang, { status: 'sure', matches: [card] });
+        await conclude(id, null, lang, { status: 'sure', matches: [card] });
         return;
       }
     }
+    const image = await photo;
+    if (!open(id)) return;
     if (again) {
-      await askAbout(id, image, { lang, pocket, again, local });
+      await askAbout(id, image, { lang, again, local });
       return;
     }
     // The answer may take a while, and the app may be closed before it comes.
-    await keep(id, image, lang, { thumb: find(id)?.thumb, pocket });
+    await keep(id, image, lang, { thumb: find(id)?.thumb });
     if (!open(id)) return;
     const { queueId } = find(id);
     let mine = !queueId;
     const askNow = () => {
       mine = true;
-      return askAbout(id, image, { lang, pocket, again, local });
+      return askAbout(id, image, { lang, again, local });
     };
     await (queueId ? exclusive(queueId, askNow) : askNow());
     if (!mine) drop(id); // another tab has picked it up
   }
 
-  async function askAbout(id, image, { lang, pocket, again, local }) {
+  async function askAbout(id, image, { lang, again, local }) {
     const guesses = local?.candidates?.map((c) => c.cardId) ?? [];
     const { result, problem } = await ask(image, { lang, candidates: guesses.length ? guesses : undefined });
     if (!open(id)) return;
-    if (pocket && result?.reason === 'not-a-card') {
-      await dismiss(id);
-    } else if (result && (result.status !== 'none' || result.reason === 'not-a-card')) {
+    if (result && (result.status !== 'none' || result.reason === 'not-a-card')) {
       await conclude(id, image, lang, result);
     } else if (problem === 'soon') {
       waitFor(id, again);
@@ -527,7 +524,7 @@ export function createPipeline({ recognizer, api, collection, scanQueue, options
           const entry = state.entries.find((e) => e.queueId === scan.id);
           const id = entry?.id ?? addEntry(scan.thumb ?? scan.image, { queueId: scan.id });
           if (entry) update(id, { status: 'working' });
-          await identify(id, scan.image, { lang: scan.lang, pocket: scan.pocket, again: true });
+          await identify(id, scan.image, { lang: scan.lang, again: true });
         }),
       ),
     ]);
@@ -549,14 +546,27 @@ export function createPipeline({ recognizer, api, collection, scanQueue, options
       return () => listeners.delete(fn);
     },
     /**
-     * A picture of a card: { image (a data URL, or a promise of one), thumb, pocket: it may be an empty binder pocket,
-     * auto: the camera took it by itself }. Resolves once it's dealt with.
+     * A card: { image (a data URL, or a promise of one), thumb (the same), known: what this device has made of it (a
+     * verdict, as in recognizer.web.js), ref: what the live camera calls it, auto: the camera took it by itself, copy: it
+     * was seen beside another one like it }. Resolves once it's dealt with.
      */
     async add(shot) {
       const { lang = 'en' } = options();
-      const id = addEntry(shot.thumb);
-      shots.push({ id, auto: shot.auto, cardId: null, as: null });
-      await identify(id, shot.image, { lang, pocket: shot.pocket });
+      const later = typeof shot.thumb?.then === 'function';
+      const id = addEntry(later ? null : shot.thumb, shot.ref ? { marks: [shot.ref] } : null);
+      if (later) shot.thumb.then((thumb) => find(id) && update(id, { thumb }), () => {});
+      // The camera knows by itself when it's looking at a card it was sure of before.
+      shots.push({ id, auto: shot.auto && !shot.copy && shot.known?.status !== 'sure', cardId: null, as: null });
+      await identify(id, shot.image, { lang, known: shot.known });
+    },
+    /** The camera is looking at a card it has taken before. False if it isn't in the tray any more. */
+    seen({ known, ref }) {
+      const entry = state.entries.find((e) => e.marks?.includes(ref)) ?? state.entries.find((e) => settled(e) && e.card.id === known?.best?.cardId);
+      if (!entry) return false;
+      if (!settled(entry)) return true;
+      if (!entry.marks?.includes(ref)) update(entry.id, { marks: [...(entry.marks ?? []), ref] });
+      announce(entry.id, 'again');
+      return true;
     },
     /** The owner says which card it is: for an entry, or for a photo left from earlier (from scanQueue). */
     async choose(ref, card, key) {
